@@ -1,6 +1,16 @@
 "use client";
 import { useEffect, useState } from "react";
-import {uploadImage, fetchMyStore, current, get, save, Store, listProducts, addProduct, removeProduct, DbProduct } from "../lib/stores";
+import {
+  uploadImage,
+  fetchMyStore,
+  Store,
+  listProducts,
+  addProduct,
+  removeProduct,
+  DbProduct,
+} from "../lib/stores";
+
+const MAX_IMAGES = 5;
 
 function resizeImage(file: File, maxW = 600): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -28,63 +38,77 @@ function resizeImage(file: File, maxW = 600): Promise<string> {
 export default function Dashboard() {
   const [store, setStore] = useState<Store | null>(null);
   const [ready, setReady] = useState(false);
-  const [p, setP] = useState({ name: "", price: "", img: "" });
+  const [p, setP] = useState({ name: "", price: "" });
+  const [imgs, setImgs] = useState<string[]>([]);
+  const [uploading, setUploading] = useState(false);
   const [copied, setCopied] = useState(false);
   const [err, setErr] = useState("");
-const [items, setItems] = useState<DbProduct[]>([]);
-useEffect(() => {
-  fetchMyStore().then((s) => {
-    setStore(s);
-    if (s) listProducts(s.slug).then(setItems).catch(() => {});
-    setReady(true);
-  });
-}, []);
+  const [items, setItems] = useState<DbProduct[]>([]);
+
+  useEffect(() => {
+    fetchMyStore().then((s) => {
+      setStore(s);
+      if (s) listProducts(s.slug).then(setItems).catch(() => {});
+      setReady(true);
+    });
+  }, []);
+
   if (!ready) return null;
   if (!store)
     return (
       <main dir="rtl" className="p-10 text-center">
         <p className="mb-4">لا يوجد متجر بعد.</p>
-        <a href="/#register" className="rounded-xl bg-green-700 px-6 py-3 text-white">افتح متجرك</a>
+        <a href="/#register" className="rounded-xl bg-green-700 px-6 py-3 text-white">
+          افتح متجرك
+        </a>
       </main>
     );
 
-  const update = (s: Store) => {
-    setStore(s);
-    save(s);
+  const pickFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    if (!files.length) return;
+
+    const room = MAX_IMAGES - imgs.length;
+    if (room <= 0) {
+      setErr(`الحد الأقصى ${MAX_IMAGES} صور لكل منتج.`);
+      return;
+    }
+
+    setErr("");
+    setUploading(true);
+    try {
+      for (const file of files.slice(0, room)) {
+        const data = await resizeImage(file);
+        const blob = await (await fetch(data)).blob();
+        const url = await uploadImage(blob);
+        setImgs((old) => [...old, url]);
+      }
+      if (files.length > room) {
+        setErr(`الحد الأقصى ${MAX_IMAGES} صور، تم رفع ${room} فقط.`);
+      }
+    } catch {
+      setErr("تعذّر رفع بعض الصور، جرّب صورًا أخرى.");
+    } finally {
+      setUploading(false);
+    }
   };
 
- const pickFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-  const file = e.target.files?.[0];
-  if (!file) return;
-  setErr("");
-  try {
-    const data = await resizeImage(file);
-    const blob = await (await fetch(data)).blob();
-    const url = await uploadImage(blob);
-    setP((old) => ({ ...old, img: url }));
-  } catch {
-    setErr("تعذّر رفع الصورة، جرّب صورة أخرى.");
-  }
-};
-
- const add = async () => {
-  const price = parseFloat(p.price);
-  if (!p.name.trim() || isNaN(price) || !store) return;
-  try {
-    await addProduct(store.slug, {
-      name: p.name.trim(),
-      price,
-      image_url: p.img,
-    });
-    setItems(await listProducts(store.slug));
-    setP({ name: "", price: "", img: "" });
-    setErr("");
-  } catch (e) {
-    console.error(e);
-    const m = (e as { message?: string })?.message ?? "";
-    setErr("تعذّر حفظ المنتج: " + m);
-  }
-};
+  const add = async () => {
+    const price = parseFloat(p.price);
+    if (!p.name.trim() || isNaN(price) || !store || uploading) return;
+    try {
+      await addProduct(store.slug, { name: p.name.trim(), price, images: imgs });
+      setItems(await listProducts(store.slug));
+      setP({ name: "", price: "" });
+      setImgs([]);
+      setErr("");
+    } catch (e) {
+      console.error(e);
+      const m = (e as { message?: string })?.message ?? "";
+      setErr("تعذّر حفظ المنتج: " + m);
+    }
+  };
 
   const link =
     (typeof window !== "undefined" ? window.location.origin : "") +
@@ -101,7 +125,9 @@ useEffect(() => {
         <p className="mb-2 text-sm text-slate-500">رابط متجرك (شاركه مع زبائنك):</p>
         <p className="break-all text-sm" dir="ltr">{link}</p>
         <div className="mt-3 flex gap-2">
-          <a href={link} target="_blank" className="rounded-lg bg-green-700 px-4 py-2 text-sm text-white">معاينة المتجر</a>
+          <a href={link} target="_blank" className="rounded-lg bg-green-700 px-4 py-2 text-sm text-white">
+            معاينة المتجر
+          </a>
           <button
             className="rounded-lg bg-slate-200 px-4 py-2 text-sm"
             onClick={() => {
@@ -116,55 +142,92 @@ useEffect(() => {
 
       <h2 className="mb-3 font-bold">إضافة منتج</h2>
       <div className="flex flex-col gap-3">
-        <input className={cls} placeholder="اسم المنتج" value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} />
-        <input className={cls} placeholder="السعر (دج)" inputMode="decimal" value={p.price} onChange={(e) => setP({ ...p, price: e.target.value })} />
+        <input
+          className={cls}
+          placeholder="اسم المنتج"
+          value={p.name}
+          onChange={(e) => setP({ ...p, name: e.target.value })}
+        />
+        <input
+          className={cls}
+          placeholder="السعر (دج)"
+          inputMode="decimal"
+          value={p.price}
+          onChange={(e) => setP({ ...p, price: e.target.value })}
+        />
 
         <label className="cursor-pointer rounded-xl border-2 border-dashed border-green-600 bg-green-50 p-3 text-center font-bold text-green-700">
-          📷 اختيار صورة من جهازك
-          <input type="file" accept="image/*" className="hidden" onChange={pickFile} />
+          {uploading ? "جاري رفع الصور..." : `📷 اختيار الصور (${imgs.length}/${MAX_IMAGES})`}
+          <input
+            type="file"
+            accept="image/*"
+            multiple
+            className="hidden"
+            disabled={uploading}
+            onChange={pickFiles}
+          />
         </label>
 
-        {p.img && (
-          <div className="flex items-center gap-3 rounded-xl border bg-white p-2">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={p.img} alt="معاينة" className="h-20 w-20 rounded-lg object-cover" />
-            <button className="text-red-600" onClick={() => setP({ ...p, img: "" })}>إزالة الصورة</button>
+        {imgs.length > 0 && (
+          <div className="flex flex-wrap gap-2 rounded-xl border bg-white p-2">
+            {imgs.map((u, i) => (
+              <div key={u} className="relative">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={u} alt={`صورة ${i + 1}`} className="h-20 w-20 rounded-lg object-cover" />
+                {i === 0 && (
+                  <span className="absolute bottom-0 right-0 rounded bg-green-700 px-1 text-xs text-white">
+                    رئيسية
+                  </span>
+                )}
+                <button
+                  className="absolute -left-2 -top-2 h-6 w-6 rounded-full bg-red-600 text-white"
+                  onClick={() => setImgs(imgs.filter((x) => x !== u))}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
           </div>
         )}
 
-        <input
-          className={cls}
-          placeholder="أو الصق رابط صورة (اختياري)"
-          value={p.img.startsWith("data:") ? "" : p.img}
-          onChange={(e) => setP({ ...p, img: e.target.value })}
-        />
-
         {err && <p className="text-sm text-red-600">{err}</p>}
-        <button onClick={add} className="rounded-xl bg-green-700 p-3 font-bold text-white">إضافة المنتج</button>
+        <button
+          onClick={add}
+          disabled={uploading}
+          className="rounded-xl bg-green-700 p-3 font-bold text-white disabled:opacity-40"
+        >
+          إضافة المنتج
+        </button>
       </div>
 
       <h2 className="mb-3 mt-8 font-bold">منتجاتك ({items.length})</h2>
       <div className="flex flex-col gap-2">
-        {items.map((x) => (
-  <div key={x.id} className="flex items-center justify-between rounded-xl border bg-white p-2">
-    <div className="flex items-center gap-3">
-      {x.image_url && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={x.image_url} alt={x.name} className="h-12 w-12 rounded-lg object-cover" />
-      )}
-      <span>{x.name} — {x.price} دج</span>
-    </div>
-    <button
-      className="text-red-600"
-      onClick={async () => {
-        await removeProduct(x.id);
-        setItems(await listProducts(store.slug));
-      }}
-    >
-      حذف
-    </button>
-  </div>
-))}
+        {items.map((x) => {
+          const thumb = x.images?.[0] ?? x.image_url;
+          return (
+            <div key={x.id} className="flex items-center justify-between rounded-xl border bg-white p-2">
+              <div className="flex items-center gap-3">
+                {thumb && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={thumb} alt={x.name} className="h-12 w-12 rounded-lg object-cover" />
+                )}
+                <span>
+                  {x.name} — {x.price} دج
+                  {x.images?.length > 1 && ` (${x.images.length} صور)`}
+                </span>
+              </div>
+              <button
+                className="text-red-600"
+                onClick={async () => {
+                  await removeProduct(x.id);
+                  setItems(await listProducts(store.slug));
+                }}
+              >
+                حذف
+              </button>
+            </div>
+          );
+        })}
       </div>
     </main>
   );
