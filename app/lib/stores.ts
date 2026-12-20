@@ -72,6 +72,8 @@ export type DbProduct = {
   price: number;
   image_url: string | null;
   images: string[];
+  sizes: string[];
+  colors: string[];
   store_slug: string;
 };
 
@@ -87,13 +89,21 @@ export async function listProducts(slug: string): Promise<DbProduct[]> {
 
 export async function addProduct(
   slug: string,
-  p: { name: string; price: number; images: string[] }
+  p: {
+    name: string;
+    price: number;
+    images: string[];
+    sizes: string[];
+    colors: string[];
+  }
 ) {
   const { error } = await supabase.from("products").insert({
     name: p.name,
     price: p.price,
     images: p.images,
     image_url: p.images[0] ?? null,
+    sizes: p.sizes,
+    colors: p.colors,
     store_slug: slug,
   });
   if (error) throw error;
@@ -135,4 +145,61 @@ export async function uploadImage(file: Blob): Promise<string> {
     .upload(name, file, { contentType: "image/jpeg" });
   if (error) throw error;
   return supabase.storage.from("product-images").getPublicUrl(name).data.publicUrl;
+}
+export async function createOrder(o: {
+  productId: string;
+  quantity: number;
+  size: string | null;
+  color: string | null;
+  name: string;
+  phone: string;
+  wilaya: string;
+  commune: string;
+  deliveryType: "home" | "office";
+}): Promise<string> {
+  const { data, error } = await supabase.rpc("create_order", {
+    p_product_id: o.productId,
+    p_quantity: o.quantity,
+    p_size: o.size,
+    p_color: o.color,
+    p_name: o.name,
+    p_phone: o.phone,
+    p_wilaya: o.wilaya,
+    p_commune: o.commune,
+    p_delivery_type: o.deliveryType,
+  });
+  if (error) throw error;
+  return data as string;
+}export type DbOrder = {
+  id: string;
+  store_slug: string;
+  product_name: string;
+  unit_price: number;
+  quantity: number;
+  size: string | null;
+  color: string | null;
+  customer_name: string;
+  customer_phone: string;
+  wilaya: string;
+  commune: string | null;
+  delivery_type: "home" | "office";
+  delivery_price: number;
+  total: number;
+  status: string;
+  created_at: string;
+};
+
+export async function listOrders(slug: string): Promise<DbOrder[]> {
+  const { data, error } = await supabase
+    .from("orders")
+    .select("*")
+    .eq("store_slug", slug)
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+  return data ?? [];
+}
+
+export async function setOrderStatus(id: string, status: string) {
+  const { error } = await supabase.from("orders").update({ status }).eq("id", id);
+  if (error) throw error;
 }

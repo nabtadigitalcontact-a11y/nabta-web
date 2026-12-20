@@ -8,9 +8,20 @@ import {
   addProduct,
   removeProduct,
   DbProduct,
+  listOrders,
+  setOrderStatus,
+  DbOrder,
 } from "../lib/stores";
 
 const MAX_IMAGES = 5;
+
+function parseList(s: string): string[] {
+  const parts = s
+    .split(/[,،\n]/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+  return Array.from(new Set(parts));
+}
 
 function resizeImage(file: File, maxW = 600): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -38,17 +49,21 @@ function resizeImage(file: File, maxW = 600): Promise<string> {
 export default function Dashboard() {
   const [store, setStore] = useState<Store | null>(null);
   const [ready, setReady] = useState(false);
-  const [p, setP] = useState({ name: "", price: "" });
+  const [p, setP] = useState({ name: "", price: "", sizes: "", colors: "" });
   const [imgs, setImgs] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
   const [copied, setCopied] = useState(false);
   const [err, setErr] = useState("");
   const [items, setItems] = useState<DbProduct[]>([]);
+  const [orders, setOrders] = useState<DbOrder[]>([]);
 
   useEffect(() => {
     fetchMyStore().then((s) => {
       setStore(s);
-      if (s) listProducts(s.slug).then(setItems).catch(() => {});
+      if (s) {
+        listProducts(s.slug).then(setItems).catch(() => {});
+        listOrders(s.slug).then(setOrders).catch(() => {});
+      }
       setReady(true);
     });
   }, []);
@@ -98,9 +113,15 @@ export default function Dashboard() {
     const price = parseFloat(p.price);
     if (!p.name.trim() || isNaN(price) || !store || uploading) return;
     try {
-      await addProduct(store.slug, { name: p.name.trim(), price, images: imgs });
+      await addProduct(store.slug, {
+        name: p.name.trim(),
+        price,
+        images: imgs,
+        sizes: parseList(p.sizes),
+        colors: parseList(p.colors),
+      });
       setItems(await listProducts(store.slug));
-      setP({ name: "", price: "" });
+      setP({ name: "", price: "", sizes: "", colors: "" });
       setImgs([]);
       setErr("");
     } catch (e) {
@@ -154,6 +175,18 @@ export default function Dashboard() {
           inputMode="decimal"
           value={p.price}
           onChange={(e) => setP({ ...p, price: e.target.value })}
+        />
+        <input
+          className={cls}
+          placeholder="المقاسات (اختياري): S, M, L, XL أو 40, 41, 42"
+          value={p.sizes}
+          onChange={(e) => setP({ ...p, sizes: e.target.value })}
+        />
+        <input
+          className={cls}
+          placeholder="الألوان (اختياري): أحمر، أسود، أبيض"
+          value={p.colors}
+          onChange={(e) => setP({ ...p, colors: e.target.value })}
         />
 
         <label className="cursor-pointer rounded-xl border-2 border-dashed border-green-600 bg-green-50 p-3 text-center font-bold text-green-700">
@@ -211,10 +244,19 @@ export default function Dashboard() {
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={thumb} alt={x.name} className="h-12 w-12 rounded-lg object-cover" />
                 )}
-                <span>
-                  {x.name} — {x.price} دج
-                  {x.images?.length > 1 && ` (${x.images.length} صور)`}
-                </span>
+                <div>
+                  <p>
+                    {x.name} — {x.price} دج
+                    {x.images?.length > 1 && ` (${x.images.length} صور)`}
+                  </p>
+                  {(x.sizes?.length > 0 || x.colors?.length > 0) && (
+                    <p className="text-xs text-slate-500">
+                      {x.sizes?.length > 0 && `المقاسات: ${x.sizes.join("، ")}`}
+                      {x.sizes?.length > 0 && x.colors?.length > 0 && " | "}
+                      {x.colors?.length > 0 && `الألوان: ${x.colors.join("، ")}`}
+                    </p>
+                  )}
+                </div>
               </div>
               <button
                 className="text-red-600"
@@ -228,6 +270,61 @@ export default function Dashboard() {
             </div>
           );
         })}
+      </div>
+
+      <h2 className="mb-3 mt-10 font-bold">الطلبات ({orders.length})</h2>
+      <div className="flex flex-col gap-2">
+        {orders.length === 0 && (
+          <p className="text-sm text-slate-500">لا توجد طلبات بعد.</p>
+        )}
+        {orders.map((o) => (
+          <div key={o.id} className="rounded-xl border bg-white p-3 text-sm">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="font-bold">
+                  {o.product_name} × {o.quantity}
+                </p>
+                {(o.size || o.color) && (
+                  <p className="text-slate-500">
+                    {o.size && `المقاس: ${o.size}`}
+                    {o.size && o.color && " | "}
+                    {o.color && `اللون: ${o.color}`}
+                  </p>
+                )}
+              </div>
+              <p className="font-black text-green-700">{o.total} دج</p>
+            </div>
+
+            <p className="mt-2">
+              👤 {o.customer_name} —{" "}
+              <a href={`tel:${o.customer_phone}`} className="text-blue-600" dir="ltr">
+                {o.customer_phone}
+              </a>
+            </p>
+            <p className="text-slate-500">
+              📍 {o.wilaya}
+              {o.commune ? ` - ${o.commune}` : ""} ({o.delivery_type === "office" ? "للمكتب" : "للمنزل"})
+            </p>
+            <p className="text-xs text-slate-400">
+              {new Date(o.created_at).toLocaleString("ar-DZ")}
+            </p>
+
+            <select
+              className="mt-2 rounded-lg border p-2"
+              value={o.status}
+              onChange={async (e) => {
+                await setOrderStatus(o.id, e.target.value);
+                setOrders(await listOrders(store.slug));
+              }}
+            >
+              <option value="new">جديد</option>
+              <option value="confirmed">مؤكد</option>
+              <option value="shipped">تم الشحن</option>
+              <option value="delivered">تم التسليم</option>
+              <option value="cancelled">ملغى</option>
+            </select>
+          </div>
+        ))}
       </div>
     </main>
   );
