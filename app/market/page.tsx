@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { listStores, reviewStatusOf, type StoreSummary } from "../lib/stores";
 import { subscriptionStatus } from "../lib/plans";
+import CartButton from "../components/CartButton";
 
 export default function MarketPage() {
   const [stores, setStores] = useState<StoreSummary[]>([]);
@@ -68,6 +69,10 @@ export default function MarketPage() {
             </Link>
             <Link href="/market" className="font-bold text-green-700">
               السوق
+            </Link>
+            <CartButton />
+            <Link href="/account" className="text-slate-600 hover:text-green-700">
+              حسابي
             </Link>
             <Link href="/login" className="text-slate-600 hover:text-green-700">
               تسجيل الدخول

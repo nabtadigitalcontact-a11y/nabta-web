@@ -13,6 +13,8 @@ import {
 } from "../lib/stores";
 import { subscriptionStatus } from "../lib/plans";
 import { WILAYAS, communesOf } from "../lib/algeria";
+import { addToCart } from "../lib/cart";
+import CartButton from "./CartButton";
 
 const COLOR_MAP: Record<string, string> = {
   أحمر: "#dc2626", احمر: "#dc2626", red: "#dc2626",
@@ -63,7 +65,17 @@ function Gallery({ photos, name }: { photos: string[]; name: string }) {
   );
 }
 
-function OrderModal({ x, onClose }: { x: DbProduct; onClose: () => void }) {
+function OrderModal({
+  x,
+  storeSlug,
+  storeName,
+  onClose,
+}: {
+  x: DbProduct;
+  storeSlug: string;
+  storeName: string;
+  onClose: () => void;
+}) {
   const photos = x.images?.length ? x.images : x.image_url ? [x.image_url] : [];
   const [size, setSize] = useState<string | null>(null);
   const [color, setColor] = useState<string | null>(null);
@@ -78,6 +90,24 @@ function OrderModal({ x, onClose }: { x: DbProduct; onClose: () => void }) {
   const needColor = (x.colors?.length ?? 0) > 0;
   const total = x.price * qty;
   const cls = "w-full rounded-xl border border-slate-300 bg-white p-3 text-right";
+
+  const addToCartClick = () => {
+    setErr("");
+    if (needSize && !size) return setErr("اختر المقاس.");
+    if (needColor && !color) return setErr("اختر اللون.");
+    addToCart({
+      productId: x.id,
+      name: x.name,
+      price: x.price,
+      image: photos[0] ?? null,
+      storeSlug,
+      storeName,
+      size,
+      color,
+      qty,
+    });
+    onClose();
+  };
 
   const submit = async () => {
     setErr("");
@@ -252,6 +282,13 @@ function OrderModal({ x, onClose }: { x: DbProduct; onClose: () => void }) {
             >
               {busy ? "جاري الإرسال..." : "اطلب الآن"}
             </button>
+            <button
+              onClick={addToCartClick}
+              disabled={busy}
+              className="mt-2 w-full rounded-xl border border-green-700 p-3 font-bold text-green-700 disabled:opacity-40"
+            >
+              🛒 أضف إلى السلة
+            </button>
           </>
         )}
       </div>
@@ -294,7 +331,17 @@ export default function StoreView({ fromMarket = false }: { fromMarket?: boolean
         <Link href="/market" className="font-bold text-green-700 hover:underline">
           ← السوق
         </Link>
-        {fromMarket && <span className="text-slate-400">SEMCHA MARKET</span>}
+        <div className="flex items-center gap-1">
+          {fromMarket && (
+            <span className="rounded-lg bg-green-50 px-2 py-1 text-xs font-bold text-green-700">
+              من السوق
+            </span>
+          )}
+          <CartButton />
+          <Link href="/account" className="rounded-xl px-3 py-2 font-bold text-slate-700 hover:bg-slate-100">
+            حسابي
+          </Link>
+        </div>
       </div>
 
       <header className="mb-6 rounded-2xl bg-green-700 p-6 text-white">
@@ -376,7 +423,14 @@ export default function StoreView({ fromMarket = false }: { fromMarket?: boolean
         مدعوم من SEMCHA MARKET
       </p>
 
-      {open && <OrderModal x={open} onClose={() => setOpen(null)} />}
+      {open && (
+        <OrderModal
+          x={open}
+          storeSlug={store.slug}
+          storeName={store.name}
+          onClose={() => setOpen(null)}
+        />
+      )}
     </main>
   );
 }
