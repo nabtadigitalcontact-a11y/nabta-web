@@ -21,6 +21,29 @@ type TrackOrder = {
   color: string | null;
 };
 type TrackResult = { order: TrackOrder; events: TrackEvent[] };
+type Issue = {
+  id: string;
+  kind: string;
+  reason: string;
+  status: string;
+  resolution_note: string | null;
+  created_at: string;
+};
+
+const ISSUE_STATUS: Record<string, string> = {
+  open: "قيد المعالجة",
+  approved: "تمت الموافقة",
+  rejected: "مرفوض",
+  resolved: "تمت التسوية",
+};
+
+const ISSUE_REASONS = [
+  "المنتج تالف أو به عيب",
+  "المنتج غير مطابق للوصف",
+  "وصل منتج خاطئ",
+  "لم يصل المنتج",
+  "سبب آخر",
+];
 
 const STEPS: { id: string; label: string; icon: string }[] = [
   { id: "new", label: "تم استلام الطلب", icon: "📝" },
@@ -36,6 +59,10 @@ const STATUS_LABEL: Record<string, string> = {
   delivered: "تم التسليم",
   cancelled: "ملغى",
 };
+
+function uploadName(safe: string): string {
+  return Date.now() + "-" + Math.random().toString(36).slice(2) + "-" + safe;
+}
 
 function fmt(iso: string): string {
   return new Date(iso).toLocaleString("ar-DZ", {
@@ -64,6 +91,16 @@ function TrackContent() {
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewMsg, setReviewMsg] = useState("");
 
+  const [issue, setIssue] = useState<Issue | null>(null);
+  const [issueChecked, setIssueChecked] = useState(false);
+  const [showIssueForm, setShowIssueForm] = useState(false);
+  const [issueKind, setIssueKind] = useState<"return" | "dispute">("return");
+  const [issueReason, setIssueReason] = useState(ISSUE_REASONS[0]);
+  const [issueDesc, setIssueDesc] = useState("");
+  const [issueFiles, setIssueFiles] = useState<File[]>([]);
+  const [issueBusy, setIssueBusy] = useState(false);
+  const [issueMsg, setIssueMsg] = useState("");
+
   const lookup = useCallback(async (id: string, ph: string) => {
     if (!id.trim() || ph.trim().length < 4) {
       setErr("أدخل رقم الطلب ورقم الهاتف.");
@@ -77,6 +114,10 @@ function TrackContent() {
     setRating(0);
     setComment("");
     setReviewMsg("");
+    setIssue(null);
+    setIssueChecked(false);
+    setShowIssueForm(false);
+    setIssueMsg("");
     try {
       const { data, error } = await supabase.rpc("track_order", {
         p_order_id: id.trim(),
@@ -107,6 +148,14 @@ function TrackContent() {
         if (rev) setExistingReview(rev as { rating: number; comment: string | null });
       } catch {}
       setReviewChecked(true);
+      try {
+        const { data: iss, error: issErr } = await supabase.rpc("get_order_issue", {
+          p_order_id: res.order.id,
+          p_phone: ph.trim(),
+        });
+        if (!issErr && iss) setIssue(iss as Issue);
+      } catch {}
+      setIssueChecked(true);
     } catch {
       setErr("تعذّر البحث، حاول مرة أخرى.");
     } finally {
@@ -174,6 +223,65 @@ function TrackContent() {
       setReviewMsg("تعذّر إرسال التقييم، حاول مرة أخرى.");
     } finally {
       setReviewBusy(false);
+    }
+  };
+
+  const submitIssue = async () => {
+    if (!order || issueBusy) return;
+    setIssueBusy(true);
+    setIssueMsg("");
+    try {
+      const urls: string[] = [];
+      for (const file of issueFiles.slice(0, 4)) {
+        if (file.size > 5 * 1024 * 1024) {
+          throw new Error("حجم إحدى الصور يتجاوز 5 ميغابايت.");
+        }
+        const safe = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+        const name = uploadName(safe);
+        const { error: upErr } = await supabase.storage
+          .from("issue-images")
+          .upload(name, file, { contentType: file.type || "image/jpeg" });
+        if (upErr) throw upErr;
+        urls.push(supabase.storage.from("issue-images").getPublicUrl(name).data.publicUrl);
+      }
+      const { data, error } = await supabase.rpc("submit_issue", {
+        p_order_id: order.id,
+        p_phone: phone.trim(),
+        p_kind: issueKind,
+        p_reason: issueReason,
+        p_description: issueDesc.trim(),
+        p_images: urls,
+      });
+      if (error) {
+        const msg = error.message ?? "";
+        setIssueMsg(
+          /does not exist|function|bucket/i.test(msg)
+            ? "الإرجاع والنزاعات تحتاج تشغيل ملف supabase/migrations/008_returns_disputes.sql أولاً."
+            : "تعذّر إرسال الطلب: " + msg
+        );
+        return;
+      }
+      const res = data as { ok?: boolean; error?: string };
+      if (res?.error) {
+        setIssueMsg(res.error);
+        return;
+      }
+      setIssue({
+        id: String(res.ok ? "new" : ""),
+        kind: issueKind,
+        reason: issueReason,
+        status: "open",
+        resolution_note: null,
+        created_at: new Date().toISOString(),
+      });
+      setShowIssueForm(false);
+      setIssueMsg("تم إرسال طلبك، ستتولى الإدارة مراجعته ✓");
+    } catch (e) {
+      setIssueMsg(
+        "تعذّر إرسال الطلب: " + ((e as { message?: string })?.message ?? "")
+      );
+    } finally {
+      setIssueBusy(false);
     }
   };
 
@@ -347,6 +455,113 @@ function TrackContent() {
                 {reviewBusy ? "جاري الإرسال..." : "إرسال التقييم"}
               </button>
               {reviewMsg && <p className="mt-2 text-center text-sm text-red-600">{reviewMsg}</p>}
+            </div>
+          )}
+        </div>
+      )}
+
+      {order && order.status === "delivered" && issueChecked && (
+        <div className="mt-6 rounded-2xl border bg-white p-5">
+          <h2 className="font-black">الإرجاع والنزاعات</h2>
+
+          {issue ? (
+            <div className="mt-3 text-sm">
+              <p>
+                <span className="font-bold">{issue.kind === "return" ? "طلب إرجاع" : "نزاع"}:</span>{" "}
+                {issue.reason}
+              </p>
+              <p className="mt-1 text-slate-600">
+                الحالة:{" "}
+                <span
+                  className={
+                    "font-bold " +
+                    (issue.status === "open"
+                      ? "text-amber-700"
+                      : issue.status === "rejected"
+                      ? "text-red-600"
+                      : "text-green-700")
+                  }
+                >
+                  {ISSUE_STATUS[issue.status] ?? issue.status}
+                </span>
+              </p>
+              {issue.resolution_note && (
+                <p className="mt-1 text-slate-600">ملاحظة الإدارة: {issue.resolution_note}</p>
+              )}
+              {issueMsg && <p className="mt-2 font-bold text-green-700">{issueMsg}</p>}
+            </div>
+          ) : showIssueForm ? (
+            <div className="mt-3 flex flex-col gap-3">
+              <select
+                className="w-full rounded-xl border border-slate-300 bg-white p-3 text-right outline-none focus:border-green-600"
+                value={issueKind}
+                onChange={(e) => setIssueKind(e.target.value as "return" | "dispute")}
+              >
+                <option value="return">طلب إرجاع</option>
+                <option value="dispute">فتح نزاع</option>
+              </select>
+              <select
+                className="w-full rounded-xl border border-slate-300 bg-white p-3 text-right outline-none focus:border-green-600"
+                value={issueReason}
+                onChange={(e) => setIssueReason(e.target.value)}
+              >
+                {ISSUE_REASONS.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+              <textarea
+                className="w-full rounded-xl border border-slate-300 bg-white p-3 text-right text-sm outline-none focus:border-green-600"
+                rows={3}
+                placeholder="اشرح المشكلة بالتفصيل..."
+                value={issueDesc}
+                onChange={(e) => setIssueDesc(e.target.value)}
+              />
+              <label className="cursor-pointer rounded-xl border-2 border-dashed border-green-600 bg-green-50 p-3 text-center text-sm font-bold text-green-700">
+                {issueFiles.length > 0
+                  ? `الصور المختارة: ${issueFiles.map((f) => f.name).join("، ")}`
+                  : "📷 إرفاق صور (اختياري، 4 كحد أقصى)"}
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => setIssueFiles(Array.from(e.target.files ?? []).slice(0, 4))}
+                />
+              </label>
+              <div className="flex gap-2">
+                <button
+                  onClick={submitIssue}
+                  disabled={issueBusy}
+                  className="flex-1 rounded-xl bg-green-700 p-3 font-bold text-white disabled:opacity-40"
+                >
+                  {issueBusy ? "جاري الإرسال..." : "إرسال الطلب"}
+                </button>
+                <button
+                  onClick={() => {
+                    setShowIssueForm(false);
+                    setIssueMsg("");
+                  }}
+                  className="rounded-xl border border-slate-300 px-4 p-3 text-sm font-bold text-slate-600"
+                >
+                  إلغاء
+                </button>
+              </div>
+              {issueMsg && <p className="text-center text-sm text-red-600">{issueMsg}</p>}
+            </div>
+          ) : (
+            <div className="mt-3">
+              <p className="text-sm text-slate-600">
+                إذا كان المنتج به مشكلة يمكنك طلب إرجاعه أو فتح نزاع مع إرفاق صور.
+              </p>
+              <button
+                onClick={() => setShowIssueForm(true)}
+                className="mt-3 w-full rounded-xl border border-green-700 p-3 font-bold text-green-700"
+              >
+                طلب إرجاع أو فتح نزاع
+              </button>
+              {issueMsg && <p className="mt-2 text-center text-sm font-bold text-green-700">{issueMsg}</p>}
             </div>
           )}
         </div>

@@ -15,6 +15,7 @@ import {
 } from "../lib/stores";
 import { subscriptionStatus } from "../lib/plans";
 import { buildStatement, commissionRateOf } from "../lib/statement";
+import { supabase } from "../lib/supabase";
 import { isUnverified, reviewStatusOf, isAdmin } from "../lib/stores";
 
 const MAX_IMAGES = 5;
@@ -61,6 +62,19 @@ export default function Dashboard() {
   const [items, setItems] = useState<DbProduct[]>([]);
   const [orders, setOrders] = useState<DbOrder[]>([]);
   const [admin, setAdmin] = useState(false);
+  const [issues, setIssues] = useState<
+    {
+      id: string;
+      product_name: string | null;
+      kind: string;
+      reason: string;
+      description: string | null;
+      images: string[];
+      status: string;
+      resolution_note: string | null;
+      created_at: string;
+    }[]
+  >([]);
 
   useEffect(() => {
     isAdmin().then(setAdmin).catch(() => {});
@@ -69,6 +83,14 @@ export default function Dashboard() {
       if (s) {
         listProducts(s.slug).then(setItems).catch(() => {});
         listOrders(s.slug).then(setOrders).catch(() => {});
+        supabase
+          .from("order_issues")
+          .select("*")
+          .eq("store_slug", s.slug)
+          .order("created_at", { ascending: false })
+          .then(({ data }) => {
+            if (data) setIssues(data as typeof issues);
+          });
       }
       setReady(true);
     });
@@ -456,6 +478,57 @@ export default function Dashboard() {
             </select>
           </div>
         ))}
+      </div>
+
+      <h2 className="mb-3 mt-10 font-bold">الإرجاع والنزاعات ({issues.length})</h2>
+      <div className="flex flex-col gap-2">
+        {issues.length === 0 && (
+          <p className="text-sm text-slate-500">لا توجد طلبات إرجاع أو نزاعات.</p>
+        )}
+        {issues.map((it) => {
+          const label: Record<string, string> = {
+            open: "قيد المعالجة",
+            approved: "تمت الموافقة",
+            rejected: "مرفوض",
+            resolved: "تمت التسوية",
+          };
+          return (
+            <div key={it.id} className="rounded-xl border bg-white p-3 text-sm">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="font-bold">
+                    {it.kind === "return" ? "طلب إرجاع" : "نزاع"} — {it.product_name ?? ""}
+                  </p>
+                  <p className="text-slate-600">السبب: {it.reason}</p>
+                  {it.description && <p className="text-slate-500">{it.description}</p>}
+                  {it.images?.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {it.images.map((u, i) => (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img key={i} src={u} alt="" className="h-14 w-14 rounded-lg object-cover" />
+                      ))}
+                    </div>
+                  )}
+                  {it.resolution_note && (
+                    <p className="mt-1 text-slate-500">ملاحظة الإدارة: {it.resolution_note}</p>
+                  )}
+                </div>
+                <span
+                  className={
+                    "shrink-0 rounded-full px-2 py-1 text-xs font-bold " +
+                    (it.status === "open"
+                      ? "bg-amber-100 text-amber-800"
+                      : it.status === "rejected"
+                      ? "bg-red-100 text-red-700"
+                      : "bg-green-100 text-green-800")
+                  }
+                >
+                  {label[it.status] ?? it.status}
+                </span>
+              </div>
+            </div>
+          );
+        })}
       </div>
     </main>
   );

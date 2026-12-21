@@ -17,6 +17,27 @@ import { subscriptionStatus } from "../lib/plans";
 import { commissionRateOf } from "../lib/statement";
 import { supabase } from "../lib/supabase";
 
+type AdminIssue = {
+  id: string;
+  order_id: string;
+  store_slug: string;
+  product_name: string | null;
+  kind: string;
+  reason: string;
+  description: string | null;
+  images: string[];
+  status: string;
+  resolution_note: string | null;
+  created_at: string;
+};
+
+const ISSUE_LABEL: Record<string, string> = {
+  open: "قيد المعالجة",
+  approved: "تمت الموافقة",
+  rejected: "مرفوض",
+  resolved: "تمت التسوية",
+};
+
 const FILTERS: { id: "all" | ReviewStatus; label: string }[] = [
   { id: "pending", label: "قيد المراجعة" },
   { id: "approved", label: "معتمد" },
@@ -36,6 +57,9 @@ export default function AdminPage() {
   const [payAmounts, setPayAmounts] = useState<Record<string, string>>({});
   const [payNotes, setPayNotes] = useState<Record<string, string>>({});
   const [rowBusy, setRowBusy] = useState<string | null>(null);
+  const [issues, setIssues] = useState<AdminIssue[]>([]);
+  const [issueNotes, setIssueNotes] = useState<Record<string, string>>({});
+  const [issueBusy, setIssueBusy] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState("");
 
@@ -46,6 +70,18 @@ export default function AdminPage() {
     } catch (e) {
       setErr("تعذّر تحميل المتاجر: " + ((e as { message?: string })?.message ?? ""));
     }
+    try {
+      const { data, error } = await supabase
+        .from("order_issues")
+        .select("*")
+        .order("created_at", { ascending: false });
+      if (error) {
+        const msg = error.message ?? "";
+        if (!/does not exist|relation/i.test(msg)) setErr("تعذّر تحميل النزاعات: " + msg);
+      } else {
+        setIssues((data ?? []) as AdminIssue[]);
+      }
+    } catch {}
   };
 
   useEffect(() => {
@@ -145,6 +181,30 @@ export default function AdminPage() {
       );
     } finally {
       setRowBusy(null);
+    }
+  };
+
+  const resolveIssue = async (id: string, status: "approved" | "rejected" | "resolved") => {
+    if (issueBusy) return;
+    setIssueBusy(id);
+    setErr("");
+    try {
+      const note = (issueNotes[id] ?? "").trim();
+      const { error } = await supabase
+        .from("order_issues")
+        .update({
+          status,
+          resolution_note: note ? note : null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", id);
+      if (error) throw error;
+      await load();
+      setIssueNotes((n) => ({ ...n, [id]: "" }));
+    } catch (e) {
+      setErr("تعذّر تحديث حالة النزاع: " + ((e as { message?: string })?.message ?? ""));
+    } finally {
+      setIssueBusy(null);
     }
   };
 
@@ -361,6 +421,90 @@ export default function AdminPage() {
           );
         })}
       </div>
+
+      <h2 className="mb-3 mt-10 text-xl font-black text-green-700">
+        الإرجاع والنزاعات ({issues.length})
+      </h2>
+      {issues.length === 0 ? (
+        <p className="rounded-2xl border bg-white p-6 text-center text-sm text-slate-500">
+          لا توجد طلبات إرجاع أو نزاعات.
+        </p>
+      ) : (
+        <div className="flex flex-col gap-4">
+          {issues.map((it) => (
+            <div key={it.id} className="rounded-2xl border bg-white p-5 text-sm">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <p className="text-base font-black">
+                    {it.kind === "return" ? "طلب إرجاع" : "نزاع"} — {it.product_name ?? ""}
+                  </p>
+                  <p className="text-slate-500">
+                    متجر: {it.store_slug} • {new Date(it.created_at).toLocaleDateString("ar-DZ")}
+                  </p>
+                </div>
+                <span
+                  className={
+                    "rounded-full px-3 py-1 text-xs font-bold " +
+                    (it.status === "open"
+                      ? "bg-amber-100 text-amber-800"
+                      : it.status === "rejected"
+                      ? "bg-red-100 text-red-700"
+                      : "bg-green-100 text-green-800")
+                  }
+                >
+                  {ISSUE_LABEL[it.status] ?? it.status}
+                </span>
+              </div>
+              <p className="mt-2">
+                <span className="font-bold">السبب:</span> {it.reason}
+              </p>
+              {it.description && <p className="mt-1 text-slate-600">{it.description}</p>}
+              {it.images?.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {it.images.map((u, i) => (
+                    <a key={i} href={u} target="_blank" rel="noreferrer">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={u} alt="" className="h-16 w-16 rounded-lg object-cover" />
+                    </a>
+                  ))}
+                </div>
+              )}
+              {it.resolution_note && (
+                <p className="mt-2 text-slate-500">ملاحظة سابقة: {it.resolution_note}</p>
+              )}
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                <input
+                  className="flex-1 rounded-lg border border-slate-300 p-2 text-sm"
+                  placeholder="ملاحظة التسوية (اختياري)"
+                  value={issueNotes[it.id] ?? ""}
+                  onChange={(e) => setIssueNotes({ ...issueNotes, [it.id]: e.target.value })}
+                />
+                <button
+                  onClick={() => resolveIssue(it.id, "approved")}
+                  disabled={issueBusy !== null || it.status === "approved"}
+                  className="rounded-lg bg-green-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-40"
+                >
+                  قبول الإرجاع
+                </button>
+                <button
+                  onClick={() => resolveIssue(it.id, "resolved")}
+                  disabled={issueBusy !== null || it.status === "resolved"}
+                  className="rounded-lg bg-slate-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-40"
+                >
+                  تمت التسوية
+                </button>
+                <button
+                  onClick={() => resolveIssue(it.id, "rejected")}
+                  disabled={issueBusy !== null || it.status === "rejected"}
+                  className="rounded-lg bg-red-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-40"
+                >
+                  رفض
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </main>
   );
 }
