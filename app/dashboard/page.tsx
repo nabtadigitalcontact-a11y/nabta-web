@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   uploadImage,
   fetchMyStore,
@@ -12,6 +13,7 @@ import {
   setOrderStatus,
   DbOrder,
 } from "../lib/stores";
+import { subscriptionStatus } from "../lib/plans";
 
 const MAX_IMAGES = 5;
 
@@ -73,9 +75,9 @@ export default function Dashboard() {
     return (
       <main dir="rtl" className="p-10 text-center">
         <p className="mb-4">لا يوجد متجر بعد.</p>
-        <a href="/#register" className="rounded-xl bg-green-700 px-6 py-3 text-white">
+        <Link href="/#register" className="rounded-xl bg-green-700 px-6 py-3 text-white">
           افتح متجرك
-        </a>
+        </Link>
       </main>
     );
 
@@ -141,6 +143,40 @@ export default function Dashboard() {
     <main dir="rtl" className="mx-auto max-w-2xl p-5">
       <h1 className="text-2xl font-black text-green-700">🌱 {store.name}</h1>
       <p className="text-slate-500">مرحباً {store.owner}</p>
+
+      {(() => {
+        const sub = subscriptionStatus(store);
+        return (
+          <div className="my-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white p-4">
+            <div>
+              <p className="text-sm text-slate-500">اشتراك متجرك</p>
+              {sub.active ? (
+                <>
+                  <p className="font-bold text-green-700">
+                    مفعّل — {sub.plan?.name ?? "باقة"}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    ينتهي في {new Date(sub.expiresAt ?? "").toLocaleDateString("ar-DZ")} — متبقٍ{" "}
+                    {sub.daysLeft} يوماً
+                  </p>
+                </>
+              ) : sub.expiresAt ? (
+                <p className="font-bold text-red-600">
+                  منتهي — انتهى في {new Date(sub.expiresAt).toLocaleDateString("ar-DZ")}
+                </p>
+              ) : (
+                <p className="font-bold text-slate-700">غير مفعّل</p>
+              )}
+            </div>
+            <a
+              href="/subscription"
+              className="rounded-lg bg-green-700 px-4 py-2 text-sm font-bold text-white"
+            >
+              {sub.active ? "إدارة الاشتراك" : "تفعيل الاشتراك"}
+            </a>
+          </div>
+        );
+      })()}
 
       <div className="my-5 rounded-xl border bg-white p-4">
         <p className="mb-2 text-sm text-slate-500">رابط متجرك (شاركه مع زبائنك):</p>

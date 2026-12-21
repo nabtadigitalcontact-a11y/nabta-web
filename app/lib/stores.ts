@@ -1,4 +1,5 @@
 import { supabase } from "./supabase";
+import { planById, type PlanId } from "./plans";
 
 export type Product = { id: number; name: string; price: number; img: string };
 export type Store = {
@@ -8,6 +9,9 @@ export type Store = {
   phone: string;
   wilaya: string;
   products: Product[];
+  subscription_plan?: string | null;
+  subscription_started_at?: string | null;
+  subscription_expires_at?: string | null;
 };
 
 const K = "nabta-stores";
@@ -117,7 +121,7 @@ export async function removeProduct(id: string) {
 export async function fetchStore(slug: string): Promise<Store | null> {
   const { data, error } = await supabase
     .from("stores")
-    .select("slug,name,owner,phone,wilaya")
+    .select("*")
     .eq("slug", slug)
     .maybeSingle();
   if (error || !data) return null;
@@ -129,7 +133,7 @@ export async function fetchMyStore(): Promise<Store | null> {
   if (!u.user) return null;
   const { data, error } = await supabase
     .from("stores")
-    .select("slug,name,owner,phone,wilaya")
+    .select("*")
     .eq("owner_id", u.user.id)
     .order("created_at", { ascending: false })
     .limit(1)
@@ -202,4 +206,41 @@ export async function listOrders(slug: string): Promise<DbOrder[]> {
 export async function setOrderStatus(id: string, status: string) {
   const { error } = await supabase.from("orders").update({ status }).eq("id", id);
   if (error) throw error;
+}
+export async function activateSubscription(
+  slug: string,
+  planId: PlanId
+): Promise<Store> {
+  const plan = planById(planId);
+  if (!plan) throw new Error("باقة غير معروفة");
+
+  const { data: row, error: readError } = await supabase
+    .from("stores")
+    .select("subscription_expires_at")
+    .eq("slug", slug)
+    .maybeSingle();
+  if (readError) throw readError;
+
+  const now = new Date();
+  const existing = (row as { subscription_expires_at?: string | null } | null)
+    ?.subscription_expires_at;
+  const base =
+    existing && new Date(existing).getTime() > now.getTime()
+      ? new Date(existing)
+      : now;
+  const expires = new Date(base.getTime() + plan.days * 86400000);
+
+  const { data, error } = await supabase
+    .from("stores")
+    .update({
+      subscription_plan: plan.id,
+      subscription_started_at: now.toISOString(),
+      subscription_expires_at: expires.toISOString(),
+    })
+    .eq("slug", slug)
+    .select("*")
+    .single();
+  if (error) throw error;
+
+  return { ...(data as Omit<Store, "products">), products: [] } as Store;
 }

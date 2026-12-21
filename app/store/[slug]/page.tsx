@@ -8,6 +8,7 @@ import {
   DbProduct,
   createOrder,
 } from "../../lib/stores";
+import { subscriptionStatus } from "../../lib/plans";
 
 const COLOR_MAP: Record<string, string> = {
   أحمر: "#dc2626", احمر: "#dc2626", red: "#dc2626",
@@ -251,12 +252,21 @@ function StoreContent() {
       </main>
     );
 
+  const expired =
+    Boolean(store.subscription_expires_at) && !subscriptionStatus(store).active;
+
   return (
     <main dir="rtl" className="mx-auto min-h-screen max-w-3xl bg-slate-50 p-5">
       <header className="mb-6 rounded-2xl bg-green-700 p-6 text-white">
         <h1 className="text-2xl font-black">{store.name}</h1>
         {store.wilaya && <p className="mt-1 text-green-100">📍 {store.wilaya}</p>}
       </header>
+
+      {expired && (
+        <div className="mb-6 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-center font-bold text-amber-800">
+          هذا المتجر مغلق مؤقتاً — اشتراك التاجر منتهي.
+        </div>
+      )}
 
       {items.length === 0 && (
         <p className="text-center text-slate-500">لا توجد منتجات بعد.</p>
@@ -268,8 +278,13 @@ function StoreContent() {
           return (
             <article
               key={x.id}
-              onClick={() => setOpen(x)}
-              className="cursor-pointer overflow-hidden rounded-2xl border bg-white"
+              onClick={() => {
+                if (!expired) setOpen(x);
+              }}
+              className={
+                "overflow-hidden rounded-2xl border bg-white " +
+                (expired ? "opacity-60" : "cursor-pointer")
+              }
             >
               {thumb ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -281,7 +296,7 @@ function StoreContent() {
                 <h3 className="font-bold">{x.name}</h3>
                 <p className="mb-3 text-green-700">{x.price} دج</p>
                 <span className="block rounded-lg bg-green-700 p-2 text-center text-sm font-bold text-white">
-                  اطلب الآن
+                  {expired ? "المتجر مغلق مؤقتاً" : "اطلب الآن"}
                 </span>
               </div>
             </article>
