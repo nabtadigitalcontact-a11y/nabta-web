@@ -349,12 +349,20 @@ export default function Dashboard() {
                 {st.commissionTotal.toLocaleString("ar-DZ")} دج
               </p>
             </div>
-            <a
-              href="/statement"
-              className="rounded-lg bg-green-700 px-4 py-2 text-sm font-bold text-white"
-            >
-              كشف الحساب
-            </a>
+            <div className="flex flex-wrap gap-2">
+              <a
+                href="/stats"
+                className="rounded-lg border border-green-700 px-4 py-2 text-sm font-bold text-green-700"
+              >
+                إحصائيات المتجر
+              </a>
+              <a
+                href="/statement"
+                className="rounded-lg bg-green-700 px-4 py-2 text-sm font-bold text-white"
+              >
+                كشف الحساب
+              </a>
+            </div>
           </div>
         );
       })()}
