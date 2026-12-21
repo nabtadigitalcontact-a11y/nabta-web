@@ -62,6 +62,13 @@ export default function Dashboard() {
   const [items, setItems] = useState<DbProduct[]>([]);
   const [orders, setOrders] = useState<DbOrder[]>([]);
   const [admin, setAdmin] = useState(false);
+  const [chatOrder, setChatOrder] = useState<string | null>(null);
+  const [chatMsgs, setChatMsgs] = useState<
+    Record<string, { id: string; sender: string; body: string; created_at: string }[]>
+  >({});
+  const [chatText, setChatText] = useState<Record<string, string>>({});
+  const [chatBusy, setChatBusy] = useState<string | null>(null);
+  const [chatErr, setChatErr] = useState("");
   const [issues, setIssues] = useState<
     {
       id: string;
@@ -95,6 +102,63 @@ export default function Dashboard() {
       setReady(true);
     });
   }, []);
+
+  const openChat = async (orderId: string) => {
+    if (chatOrder === orderId) {
+      setChatOrder(null);
+      return;
+    }
+    setChatOrder(orderId);
+    setChatErr("");
+    try {
+      const { data, error } = await supabase
+        .from("order_messages")
+        .select("id,sender,body,created_at")
+        .eq("order_id", orderId)
+        .order("created_at");
+      if (error) {
+        const msg = error.message ?? "";
+        setChatErr(
+          /does not exist|relation/i.test(msg)
+            ? "المراسلة تحتاج تشغيل ملف supabase/migrations/009_order_messages.sql أولاً."
+            : "تعذّر تحميل الرسائل: " + msg
+        );
+        return;
+      }
+      setChatMsgs((m) => ({ ...m, [orderId]: (data ?? []) as (typeof chatMsgs)[string] }));
+    } catch {}
+  };
+
+  const sendChat = async (orderId: string) => {
+    if (chatBusy || !store) return;
+    const body = (chatText[orderId] ?? "").trim();
+    if (!body) return;
+    setChatBusy(orderId);
+    setChatErr("");
+    try {
+      const { error } = await supabase.from("order_messages").insert({
+        order_id: orderId,
+        store_slug: store.slug,
+        sender: "merchant",
+        body,
+      });
+      if (error) {
+        setChatErr("تعذّر إرسال الرسالة: " + (error.message ?? ""));
+        return;
+      }
+      setChatText((t) => ({ ...t, [orderId]: "" }));
+      const { data } = await supabase
+        .from("order_messages")
+        .select("id,sender,body,created_at")
+        .eq("order_id", orderId)
+        .order("created_at");
+      setChatMsgs((m) => ({ ...m, [orderId]: (data ?? []) as (typeof chatMsgs)[string] }));
+    } catch {
+      setChatErr("تعذّر إرسال الرسالة، حاول مرة أخرى.");
+    } finally {
+      setChatBusy(null);
+    }
+  };
 
   if (!ready) return null;
   if (!store)
@@ -476,6 +540,56 @@ export default function Dashboard() {
               <option value="delivered">تم التسليم</option>
               <option value="cancelled">ملغى</option>
             </select>
+
+            <button
+              onClick={() => openChat(o.id)}
+              className="mt-2 ml-2 rounded-lg border border-green-700 px-3 py-2 text-xs font-bold text-green-700"
+            >
+              {chatOrder === o.id ? "إخفاء المراسلة" : "💬 مراسلة الزبون"}
+            </button>
+
+            {chatOrder === o.id && (
+              <div className="mt-3 rounded-xl border bg-slate-50 p-3">
+                {(chatMsgs[o.id] ?? []).length === 0 ? (
+                  <p className="text-xs text-slate-500">لا توجد رسائل بعد.</p>
+                ) : (
+                  <div className="mb-2 flex max-h-56 flex-col gap-2 overflow-y-auto">
+                    {(chatMsgs[o.id] ?? []).map((m) => (
+                      <div
+                        key={m.id}
+                        className={
+                          "max-w-[85%] rounded-2xl px-3 py-2 text-sm " +
+                          (m.sender === "merchant"
+                            ? "self-start bg-green-700 text-white"
+                            : "self-end bg-white text-slate-800 shadow-sm")
+                        }
+                      >
+                        <p>{m.body}</p>
+                        <p className={"mt-1 text-[10px] " + (m.sender === "merchant" ? "text-green-100" : "text-slate-400")}>
+                          {m.sender === "merchant" ? "أنت" : "الزبون"} • {new Date(m.created_at).toLocaleString("ar-DZ")}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="flex gap-2">
+                  <input
+                    className="flex-1 rounded-lg border border-slate-300 bg-white p-2 text-sm"
+                    placeholder="اكتب ردك..."
+                    value={chatText[o.id] ?? ""}
+                    onChange={(e) => setChatText({ ...chatText, [o.id]: e.target.value })}
+                  />
+                  <button
+                    onClick={() => sendChat(o.id)}
+                    disabled={chatBusy !== null}
+                    className="rounded-lg bg-green-700 px-4 py-2 text-xs font-bold text-white disabled:opacity-40"
+                  >
+                    {chatBusy === o.id ? "..." : "إرسال"}
+                  </button>
+                </div>
+                {chatErr && <p className="mt-2 text-xs text-red-600">{chatErr}</p>}
+              </div>
+            )}
           </div>
         ))}
       </div>

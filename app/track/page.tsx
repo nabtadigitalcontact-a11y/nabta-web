@@ -21,6 +21,8 @@ type TrackOrder = {
   color: string | null;
 };
 type TrackResult = { order: TrackOrder; events: TrackEvent[] };
+type Msg = { id: string; sender: string; body: string; created_at: string };
+
 type Issue = {
   id: string;
   kind: string;
@@ -101,6 +103,12 @@ function TrackContent() {
   const [issueBusy, setIssueBusy] = useState(false);
   const [issueMsg, setIssueMsg] = useState("");
 
+  const [messages, setMessages] = useState<Msg[]>([]);
+  const [messagesLoaded, setMessagesLoaded] = useState(false);
+  const [msgText, setMsgText] = useState("");
+  const [msgBusy, setMsgBusy] = useState(false);
+  const [msgErr, setMsgErr] = useState("");
+
   const lookup = useCallback(async (id: string, ph: string) => {
     if (!id.trim() || ph.trim().length < 4) {
       setErr("أدخل رقم الطلب ورقم الهاتف.");
@@ -118,6 +126,10 @@ function TrackContent() {
     setIssueChecked(false);
     setShowIssueForm(false);
     setIssueMsg("");
+    setMessages([]);
+    setMessagesLoaded(false);
+    setMsgText("");
+    setMsgErr("");
     try {
       const { data, error } = await supabase.rpc("track_order", {
         p_order_id: id.trim(),
@@ -156,6 +168,14 @@ function TrackContent() {
         if (!issErr && iss) setIssue(iss as Issue);
       } catch {}
       setIssueChecked(true);
+      try {
+        const { data: msgs, error: msgErr2 } = await supabase.rpc("get_order_messages", {
+          p_order_id: res.order.id,
+          p_phone: ph.trim(),
+        });
+        if (!msgErr2 && Array.isArray(msgs)) setMessages(msgs as Msg[]);
+      } catch {}
+      setMessagesLoaded(true);
     } catch {
       setErr("تعذّر البحث، حاول مرة أخرى.");
     } finally {
@@ -285,6 +305,48 @@ function TrackContent() {
     }
   };
 
+  const sendMessage = async () => {
+    if (!order || msgBusy) return;
+    const body = msgText.trim();
+    if (!body) {
+      setMsgErr("اكتب رسالتك أولاً.");
+      return;
+    }
+    setMsgBusy(true);
+    setMsgErr("");
+    try {
+      const { data, error } = await supabase.rpc("send_order_message", {
+        p_order_id: order.id,
+        p_phone: phone.trim(),
+        p_body: body,
+      });
+      if (error) {
+        const msg = error.message ?? "";
+        setMsgErr(
+          /does not exist|function/i.test(msg)
+            ? "المراسلة تحتاج تشغيل ملف supabase/migrations/009_order_messages.sql أولاً."
+            : "تعذّر إرسال الرسالة: " + msg
+        );
+        return;
+      }
+      const res = data as { ok?: boolean; error?: string };
+      if (res?.error) {
+        setMsgErr(res.error);
+        return;
+      }
+      setMsgText("");
+      const { data: msgs } = await supabase.rpc("get_order_messages", {
+        p_order_id: order.id,
+        p_phone: phone.trim(),
+      });
+      if (Array.isArray(msgs)) setMessages(msgs as Msg[]);
+    } catch {
+      setMsgErr("تعذّر إرسال الرسالة، حاول مرة أخرى.");
+    } finally {
+      setMsgBusy(false);
+    }
+  };
+
   const order = result?.order;
   const events = result?.events ?? [];
   const cancelled = order?.status === "cancelled";
@@ -408,6 +470,55 @@ function TrackContent() {
               })}
             </ol>
           )}
+        </div>
+      )}
+
+      {order && messagesLoaded && (
+        <div className="mt-6 rounded-2xl border bg-white p-5">
+          <h2 className="font-black">مراسلة التاجر</h2>
+          {messages.length === 0 ? (
+            <p className="mt-2 text-sm text-slate-500">
+              لا توجد رسائل بعد — اكتب رسالة إلى التاجر بخصوص هذا الطلب.
+            </p>
+          ) : (
+            <div className="mt-3 flex max-h-64 flex-col gap-2 overflow-y-auto">
+              {messages.map((m) => (
+                <div
+                  key={m.id}
+                  className={
+                    "max-w-[85%] rounded-2xl px-3 py-2 text-sm " +
+                    (m.sender === "buyer"
+                      ? "self-start bg-green-700 text-white"
+                      : "self-end bg-slate-100 text-slate-800")
+                  }
+                >
+                  <p>{m.body}</p>
+                  <p className={"mt-1 text-[10px] " + (m.sender === "buyer" ? "text-green-100" : "text-slate-400")}>
+                    {m.sender === "buyer" ? "أنت" : "التاجر"} • {fmt(m.created_at)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="mt-3 flex gap-2">
+            <input
+              className="flex-1 rounded-xl border border-slate-300 bg-white p-3 text-right text-sm outline-none focus:border-green-600"
+              placeholder="اكتب رسالتك..."
+              value={msgText}
+              onChange={(e) => setMsgText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") sendMessage();
+              }}
+            />
+            <button
+              onClick={sendMessage}
+              disabled={msgBusy}
+              className="rounded-xl bg-green-700 px-5 p-3 text-sm font-bold text-white disabled:opacity-40"
+            >
+              {msgBusy ? "..." : "إرسال"}
+            </button>
+          </div>
+          {msgErr && <p className="mt-2 text-center text-sm text-red-600">{msgErr}</p>}
         </div>
       )}
 
