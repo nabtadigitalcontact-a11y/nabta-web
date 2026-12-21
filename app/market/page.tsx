@@ -57,7 +57,7 @@ export default function MarketPage() {
       <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
           <Link href="/" className="text-xl font-black text-green-700">
-            🌱 NABTA STORES
+            🌱 SEMCHA MARKET
           </Link>
           <nav className="flex items-center gap-4 text-sm font-medium">
             <Link href="/" className="text-slate-600 hover:text-green-700">
@@ -76,7 +76,7 @@ export default function MarketPage() {
       <section className="bg-gradient-to-b from-green-50 to-slate-50">
         <div className="mx-auto max-w-6xl px-6 py-14 text-center">
           <span className="inline-block rounded-full bg-green-100 px-4 py-1.5 text-sm font-bold text-green-800">
-            سوق NABTA
+            سوق SEMCHA
           </span>
           <h1 className="mt-4 text-3xl font-black md:text-5xl">
             تسوّق من متاجر التجار
@@ -164,7 +164,7 @@ export default function MarketPage() {
       </section>
 
       <footer className="bg-slate-900 p-8 text-center text-sm text-white">
-        © 2026 NABTA STORES - جميع الحقوق محفوظة
+        © 2026 SEMCHA MARKET - جميع الحقوق محفوظة
       </footer>
     </main>
   );

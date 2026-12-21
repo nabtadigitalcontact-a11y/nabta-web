@@ -292,7 +292,7 @@ export default function StoreView({ fromMarket = false }: { fromMarket?: boolean
         <Link href="/market" className="font-bold text-green-700 hover:underline">
           ← السوق
         </Link>
-        {fromMarket && <span className="text-slate-400">NABTA STORES</span>}
+        {fromMarket && <span className="text-slate-400">SEMCHA MARKET</span>}
       </div>
 
       <header className="mb-6 rounded-2xl bg-green-700 p-6 text-white">
@@ -347,7 +347,7 @@ export default function StoreView({ fromMarket = false }: { fromMarket?: boolean
         })}
       </div>
 
-      <p className="mt-10 text-center text-sm text-slate-400">مدعوم من NABTA STORES 🌱</p>
+      <p className="mt-10 text-center text-sm text-slate-400">مدعوم من SEMCHA MARKET 🌱</p>
 
       {open && <OrderModal x={open} onClose={() => setOpen(null)} />}
     </main>
