@@ -10,6 +10,7 @@ import {
   createOrder,
 } from "../lib/stores";
 import { subscriptionStatus } from "../lib/plans";
+import { WILAYAS, communesOf } from "../lib/algeria";
 
 const COLOR_MAP: Record<string, string> = {
   أحمر: "#dc2626", احمر: "#dc2626", red: "#dc2626",
@@ -82,7 +83,8 @@ function OrderModal({ x, onClose }: { x: DbProduct; onClose: () => void }) {
     if (needColor && !color) return setErr("اختر اللون.");
     if (f.name.trim().length < 2) return setErr("أدخل الاسم الكامل.");
     if (!/^0[5-7]\d{8}$/.test(f.phone.trim())) return setErr("رقم الهاتف غير صحيح (مثال: 0550123456).");
-    if (f.wilaya.trim().length < 2) return setErr("أدخل الولاية.");
+    if (!f.wilaya) return setErr("اختر الولاية.");
+    if (!f.commune) return setErr("اختر البلدية.");
     setBusy(true);
     try {
       await createOrder({
@@ -187,8 +189,33 @@ function OrderModal({ x, onClose }: { x: DbProduct; onClose: () => void }) {
               <p className="font-bold">املأ الاستمارة للطلب</p>
               <input className={cls} placeholder="الاسم واللقب" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
               <input className={cls} placeholder="رقم الهاتف" inputMode="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
-              <input className={cls} placeholder="الولاية" value={f.wilaya} onChange={(e) => setF({ ...f, wilaya: e.target.value })} />
-              <input className={cls} placeholder="البلدية" value={f.commune} onChange={(e) => setF({ ...f, commune: e.target.value })} />
+              <select
+                className={cls}
+                value={f.wilaya}
+                onChange={(e) => setF({ ...f, wilaya: e.target.value, commune: "" })}
+              >
+                <option value="">اختر الولاية</option>
+                {WILAYAS.map((w) => (
+                  <option key={w.code} value={w.name}>
+                    {w.code} - {w.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                className={cls}
+                value={f.commune}
+                disabled={!f.wilaya}
+                onChange={(e) => setF({ ...f, commune: e.target.value })}
+              >
+                <option value="">
+                  {f.wilaya ? "اختر البلدية" : "اختر الولاية أولاً"}
+                </option>
+                {communesOf(f.wilaya).map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
 
               <div>
                 <p className="mb-2 text-sm font-bold">مكان التوصيل</p>
