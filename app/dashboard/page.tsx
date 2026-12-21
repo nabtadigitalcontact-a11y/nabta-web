@@ -14,7 +14,7 @@ import {
   DbOrder,
 } from "../lib/stores";
 import { subscriptionStatus } from "../lib/plans";
-import { isUnverified } from "../lib/stores";
+import { isUnverified, reviewStatusOf, isAdmin } from "../lib/stores";
 
 const MAX_IMAGES = 5;
 
@@ -59,8 +59,10 @@ export default function Dashboard() {
   const [err, setErr] = useState("");
   const [items, setItems] = useState<DbProduct[]>([]);
   const [orders, setOrders] = useState<DbOrder[]>([]);
+  const [admin, setAdmin] = useState(false);
 
   useEffect(() => {
+    isAdmin().then(setAdmin).catch(() => {});
     fetchMyStore().then((s) => {
       setStore(s);
       if (s) {
@@ -144,6 +146,14 @@ export default function Dashboard() {
     <main dir="rtl" className="mx-auto max-w-2xl p-5">
       <h1 className="text-2xl font-black text-green-700">🌱 {store.name}</h1>
       <p className="text-slate-500">مرحباً {store.owner}</p>
+      {admin && (
+        <a
+          href="/admin"
+          className="mt-2 inline-block rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-bold text-white"
+        >
+          لوحة الإدارة
+        </a>
+      )}
 
       {isUnverified(store) && (
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4">
@@ -161,6 +171,48 @@ export default function Dashboard() {
           </Link>
         </div>
       )}
+
+      {(() => {
+        const status = reviewStatusOf(store);
+        if (status === "approved") return null;
+        return (
+          <div
+            className={
+              "mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 " +
+              (status === "pending"
+                ? "border-amber-300 bg-amber-50"
+                : "border-red-300 bg-red-50")
+            }
+          >
+            <div>
+              <p className={"font-bold " + (status === "pending" ? "text-amber-800" : "text-red-700")}>
+                {status === "pending"
+                  ? "توثيق المتجر قيد المراجعة"
+                  : status === "rejected"
+                  ? "توثيق المتجر مرفوض"
+                  : "متجرك موقوف"}
+              </p>
+              <p className="text-sm text-slate-600">
+                {status === "pending"
+                  ? store.document_url
+                    ? "أُرسلت وثيقتك وتنتظر موافقة الإدارة."
+                    : "ارفع وثيقة التوثيق (السجل التجاري أو بطاقة الحرفي أو المقاول الذاتي)."
+                  : store.review_note
+                  ? `ملاحظة الإدارة: ${store.review_note}`
+                  : status === "rejected"
+                  ? "راجع الإدارة وأعد رفع وثيقة صحيحة."
+                  : "تواصل مع الإدارة."}
+              </p>
+            </div>
+            <a
+              href="/documents"
+              className="rounded-lg bg-slate-800 px-4 py-2 text-sm font-bold text-white"
+            >
+              {store.document_url ? "توثيق المتجر" : "رفع الوثيقة"}
+            </a>
+          </div>
+        );
+      })()}
 
       {(() => {
         const sub = subscriptionStatus(store);

@@ -6,6 +6,7 @@ import {
   fetchStore,
   Store,
   isUnverified,
+  reviewStatusOf,
   listProducts,
   DbProduct,
   createOrder,
@@ -284,7 +285,8 @@ export default function StoreView({ fromMarket = false }: { fromMarket?: boolean
   const expired =
     Boolean(store.subscription_expires_at) && !subscriptionStatus(store).active;
   const pending = isUnverified(store);
-  const closed = expired || pending;
+  const review = reviewStatusOf(store);
+  const closed = expired || pending || review !== "approved";
 
   return (
     <main dir="rtl" className="mx-auto min-h-screen max-w-3xl bg-slate-50 p-5">
@@ -305,7 +307,22 @@ export default function StoreView({ fromMarket = false }: { fromMarket?: boolean
           هذا المتجر قيد التفعيل — لم يُؤكَّد بعد.
         </div>
       )}
-      {!pending && expired && (
+      {!pending && review === "pending" && (
+        <div className="mb-6 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-center font-bold text-amber-800">
+          هذا المتجر قيد المراجعة من الإدارة.
+        </div>
+      )}
+      {!pending && review === "suspended" && (
+        <div className="mb-6 rounded-2xl border border-red-300 bg-red-50 p-4 text-center font-bold text-red-700">
+          هذا المتجر موقوف حالياً.
+        </div>
+      )}
+      {!pending && review === "rejected" && (
+        <div className="mb-6 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-center font-bold text-amber-800">
+          هذا المتجر غير متاح حالياً.
+        </div>
+      )}
+      {!pending && review === "approved" && expired && (
         <div className="mb-6 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-center font-bold text-amber-800">
           هذا المتجر مغلق مؤقتاً — اشتراك التاجر منتهي.
         </div>
@@ -339,7 +356,13 @@ export default function StoreView({ fromMarket = false }: { fromMarket?: boolean
                 <h3 className="font-bold">{x.name}</h3>
                 <p className="mb-3 text-green-700">{x.price} دج</p>
                 <span className="block rounded-lg bg-green-700 p-2 text-center text-sm font-bold text-white">
-                  {pending ? "قيد التفعيل" : expired ? "المتجر مغلق مؤقتاً" : "اطلب الآن"}
+                  {pending
+                    ? "قيد التفعيل"
+                    : review !== "approved"
+                    ? "المتجر غير متاح"
+                    : expired
+                    ? "المتجر مغلق مؤقتاً"
+                    : "اطلب الآن"}
                 </span>
               </div>
             </article>

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { listStores, type StoreSummary } from "../lib/stores";
+import { listStores, reviewStatusOf, type StoreSummary } from "../lib/stores";
 import { subscriptionStatus } from "../lib/plans";
 
 export default function MarketPage() {
@@ -23,6 +23,7 @@ export default function MarketPage() {
       stores.filter(
         (s) =>
           s.verified_at !== null &&
+          reviewStatusOf(s) === "approved" &&
           (!s.subscription_expires_at || subscriptionStatus(s).active)
       ),
     [stores]

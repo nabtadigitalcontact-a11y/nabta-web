@@ -123,13 +123,23 @@ export default function VerifyPage() {
         <div className="rounded-3xl border bg-white p-8 shadow-sm">
           <p className="text-4xl">✅</p>
           <h1 className="mt-4 text-2xl font-black text-green-700">متجرك مفعّل</h1>
-          <p className="mt-2 text-slate-600">يمكنك الآن تفعيل الاشتراك وإنشاء منتجاتك.</p>
-          <Link
-            href="/subscription"
-            className="mt-6 inline-block rounded-xl bg-green-700 px-6 py-3 font-bold text-white"
-          >
-            اختيار باقة الاشتراك
-          </Link>
+          <p className="mt-2 text-slate-600">
+            الخطوة التالية: رفع وثيقة توثيق المتجر، ثم اختيار باقة الاشتراك.
+          </p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <Link
+              href="/documents"
+              className="inline-block rounded-xl bg-green-700 px-6 py-3 font-bold text-white"
+            >
+              توثيق المتجر
+            </Link>
+            <Link
+              href="/subscription"
+              className="inline-block rounded-xl border border-slate-300 px-6 py-3 font-bold text-slate-700"
+            >
+              باقة الاشتراك
+            </Link>
+          </div>
         </div>
       </main>
     );

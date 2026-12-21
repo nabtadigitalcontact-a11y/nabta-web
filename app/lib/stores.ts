@@ -14,6 +14,12 @@ export type Store = {
   subscription_expires_at?: string | null;
   verified_at?: string | null;
   verification_method?: string | null;
+  review_status?: ReviewStatus | null;
+  document_type?: DocumentType | null;
+  document_url?: string | null;
+  document_uploaded_at?: string | null;
+  review_note?: string | null;
+  reviewed_at?: string | null;
 };
 
 const K = "nabta-stores";
@@ -251,10 +257,17 @@ export type StoreSummary = {
   slug: string;
   name: string;
   owner?: string | null;
+  phone?: string | null;
   wilaya?: string | null;
   subscription_plan?: string | null;
   subscription_expires_at?: string | null;
   verified_at?: string | null;
+  review_status?: ReviewStatus | null;
+  document_type?: DocumentType | null;
+  document_url?: string | null;
+  document_uploaded_at?: string | null;
+  review_note?: string | null;
+  reviewed_at?: string | null;
   product_count?: number;
 };
 
@@ -281,6 +294,22 @@ export async function listStores(): Promise<StoreSummary[]> {
 }
 
 export type VerificationMethod = "email" | "phone";
+
+export type ReviewStatus = "pending" | "approved" | "rejected" | "suspended";
+export type DocumentType = "commercial_register" | "artisan_card" | "auto_entrepreneur";
+
+export const DOCUMENT_LABELS: Record<DocumentType, string> = {
+  commercial_register: "السجل التجاري",
+  artisan_card: "بطاقة الحرفي",
+  auto_entrepreneur: "بطاقة المقاول الذاتي",
+};
+
+export const REVIEW_LABELS: Record<ReviewStatus, string> = {
+  pending: "قيد المراجعة",
+  approved: "معتمد",
+  rejected: "مرفوض",
+  suspended: "موقوف",
+};
 
 export function toE164(phone: string): string {
   const raw = phone.trim();
@@ -344,5 +373,77 @@ export async function verifyStoreCode(
     .single();
   if (error) throw error;
 
+  return { ...(data as Omit<Store, "products">), products: [] } as Store;
+}
+
+export function reviewStatusOf(store: { review_status?: string | null } | null): ReviewStatus {
+  const v = store?.review_status;
+  if (v === "pending" || v === "approved" || v === "rejected" || v === "suspended") return v;
+  // undefined/null = before the review migration -> legacy stores stay open
+  return "approved";
+}
+
+export async function uploadStoreDocument(file: Blob): Promise<string> {
+  const ext = file.type === "application/pdf" ? "pdf" : "jpg";
+  const name =
+    Date.now() + "-" + Math.random().toString(36).slice(2) + "." + ext;
+  const { error } = await supabase.storage
+    .from("store-documents")
+    .upload(name, file, { contentType: file.type || "application/octet-stream" });
+  if (error) throw error;
+  return supabase.storage.from("store-documents").getPublicUrl(name).data.publicUrl;
+}
+
+export async function submitStoreDocument(
+  slug: string,
+  type: DocumentType,
+  url: string
+): Promise<Store> {
+  const { data, error } = await supabase
+    .from("stores")
+    .update({
+      document_type: type,
+      document_url: url,
+      document_uploaded_at: new Date().toISOString(),
+      review_status: "pending",
+      review_note: null,
+      reviewed_at: null,
+    })
+    .eq("slug", slug)
+    .select("*")
+    .single();
+  if (error) throw error;
+  return { ...(data as Omit<Store, "products">), products: [] } as Store;
+}
+
+export async function isAdmin(): Promise<boolean> {
+  const { data: u } = await supabase.auth.getUser();
+  const email = u.user?.email;
+  if (!email) return false;
+  const { data, error } = await supabase
+    .from("admins")
+    .select("email")
+    .eq("email", email)
+    .maybeSingle();
+  if (error) return false;
+  return Boolean(data);
+}
+
+export async function reviewStore(
+  slug: string,
+  status: ReviewStatus,
+  note?: string
+): Promise<Store> {
+  const { data, error } = await supabase
+    .from("stores")
+    .update({
+      review_status: status,
+      review_note: note?.trim() ? note.trim() : null,
+      reviewed_at: new Date().toISOString(),
+    })
+    .eq("slug", slug)
+    .select("*")
+    .single();
+  if (error) throw error;
   return { ...(data as Omit<Store, "products">), products: [] } as Store;
 }
