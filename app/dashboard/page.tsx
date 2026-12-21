@@ -30,6 +30,7 @@ type Coupon = {
   created_at: string;
 };
 import { buildStatement, commissionRateOf } from "../lib/statement";
+import { parseProductsFile } from "../lib/import-products";
 import { supabase } from "../lib/supabase";
 import { isUnverified, reviewStatusOf, isAdmin } from "../lib/stores";
 
@@ -95,6 +96,8 @@ export default function Dashboard() {
   });
   const [couponBusy, setCouponBusy] = useState(false);
   const [couponMsg, setCouponMsg] = useState("");
+  const [importing, setImporting] = useState(false);
+  const [importMsg, setImportMsg] = useState("");
   const [issues, setIssues] = useState<
     {
       id: string;
@@ -253,6 +256,47 @@ export default function Dashboard() {
   const deleteCoupon = async (c: Coupon) => {
     await supabase.from("coupons").delete().eq("id", c.id);
     if (store) await reloadCoupons(store.slug);
+  };
+
+  const importExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !store) return;
+    setImporting(true);
+    setImportMsg("");
+    try {
+      const { ok, errors } = await parseProductsFile(file);
+      let done = 0;
+      const failed = [...errors];
+      for (const row of ok) {
+        try {
+          await addProduct(store.slug, {
+            name: row.name,
+            price: row.price,
+            images: row.images,
+            sizes: row.sizes,
+            colors: row.colors,
+          });
+          done += 1;
+        } catch {
+          failed.push({ row: 0, message: `تعذّر حفظ المنتج: ${row.name}` });
+        }
+      }
+      setItems(await listProducts(store.slug));
+      setImportMsg(
+        `تم استيراد ${done} منتج بنجاح` +
+          (failed.length
+            ? ` — وتعذّر ${failed.length} صف` +
+              (failed.length <= 5
+                ? ": " + failed.map((f) => `${f.row ? `صف ${f.row}: ` : ""}${f.message}`).join("؛ ")
+                : ".")
+            : ".")
+      );
+    } catch (err) {
+      setImportMsg("تعذّر قراءة الملف: " + ((err as { message?: string })?.message ?? ""));
+    } finally {
+      setImporting(false);
+    }
   };
 
   if (!ready) return null;
@@ -551,6 +595,38 @@ export default function Dashboard() {
         >
           إضافة المنتج
         </button>
+      </div>
+
+      <div className="mt-4 rounded-xl border bg-white p-4">
+        <p className="font-bold">استيراد المنتجات من Excel</p>
+        <p className="mt-1 text-xs text-slate-500">
+          الملف بصيغة xlsx أو xls أو csv، وأعمدة: الاسم، السعر، والمقاسات والألوان والصور (روابط) اختيارية.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <label className="cursor-pointer rounded-lg bg-slate-800 px-4 py-2 text-xs font-bold text-white">
+            {importing ? "جاري الاستيراد..." : "📂 اختيار ملف Excel"}
+            <input
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              className="hidden"
+              disabled={importing}
+              onChange={importExcel}
+            />
+          </label>
+          <a
+            href={
+              "data:text/csv;charset=utf-8," +
+              encodeURIComponent(
+                "\uFEFFالاسم,السعر,المقاسات,الألوان,الصور\nمنتج تجريبي,1500,\"S, M, L\",\"أحمر، أسود\",https://example.com/image.jpg\n"
+              )
+            }
+            download="قالب-المنتجات.csv"
+            className="text-xs font-bold text-green-700 underline"
+          >
+            تحميل قالب جاهز
+          </a>
+        </div>
+        {importMsg && <p className="mt-2 text-sm text-slate-700">{importMsg}</p>}
       </div>
 
       <h2 className="mb-3 mt-8 font-bold">منتجاتك ({items.length})</h2>
