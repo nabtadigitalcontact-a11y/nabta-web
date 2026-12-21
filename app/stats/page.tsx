@@ -29,9 +29,9 @@ export default function StatsPage() {
   const [err, setErr] = useState("");
 
   useEffect(() => {
-    setNowMs(Date.now());
     (async () => {
       const s = await fetchMyStore();
+      setNowMs(Date.now());
       setStore(s);
       if (!s) return;
       try {
@@ -55,7 +55,10 @@ export default function StatsPage() {
       } catch {}
     })()
       .catch(() => {})
-      .finally(() => setReady(true));
+      .finally(() => {
+        setNowMs(Date.now());
+        setReady(true);
+      });
   }, []);
 
   const stats = useMemo(() => {
