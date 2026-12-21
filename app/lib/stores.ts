@@ -244,3 +244,35 @@ export async function activateSubscription(
 
   return { ...(data as Omit<Store, "products">), products: [] } as Store;
 }
+
+export type StoreSummary = {
+  slug: string;
+  name: string;
+  owner?: string | null;
+  wilaya?: string | null;
+  subscription_plan?: string | null;
+  subscription_expires_at?: string | null;
+  product_count?: number;
+};
+
+export async function listStores(): Promise<StoreSummary[]> {
+  const [storesRes, productsRes] = await Promise.all([
+    supabase
+      .from("stores")
+      .select("slug,name,owner,wilaya,subscription_plan,subscription_expires_at")
+      .order("created_at", { ascending: false }),
+    supabase.from("products").select("store_slug"),
+  ]);
+
+  if (storesRes.error) throw storesRes.error;
+
+  const counts = new Map<string, number>();
+  for (const row of (productsRes.data ?? []) as { store_slug: string }[]) {
+    counts.set(row.store_slug, (counts.get(row.store_slug) ?? 0) + 1);
+  }
+
+  return ((storesRes.data ?? []) as StoreSummary[]).map((s) => ({
+    ...s,
+    product_count: counts.get(s.slug) ?? 0,
+  }));
+}
