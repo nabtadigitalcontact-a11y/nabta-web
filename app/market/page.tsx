@@ -56,8 +56,10 @@ export default function MarketPage() {
     <main dir="rtl" className="min-h-screen bg-slate-50 text-slate-900">
       <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
-          <Link href="/" className="text-xl font-black text-green-700">
-            🌱 SEMCHA MARKET
+          <Link href="/" className="flex items-center gap-2 text-xl font-black text-green-700">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/logo.png" alt="SEMCHA MARKET" className="h-9 w-9" />
+            SEMCHA MARKET
           </Link>
           <nav className="flex items-center gap-4 text-sm font-medium">
             <Link href="/" className="text-slate-600 hover:text-green-700">

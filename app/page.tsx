@@ -32,7 +32,11 @@ export default function Home() {
     <main dir="rtl" className="min-h-screen bg-slate-50 text-slate-900">
       <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/90 backdrop-blur">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
-          <h1 className="text-2xl font-black text-green-700">🌱 SEMCHA MARKET</h1>
+          <h1 className="flex items-center gap-2 text-2xl font-black text-green-700">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/logo.png" alt="SEMCHA MARKET" className="h-10 w-10" />
+            SEMCHA MARKET
+          </h1>
           <nav className="hidden items-center gap-7 text-sm font-medium text-slate-600 md:flex">
             <a href="#home" className="hover:text-green-700">الرئيسية</a>
             <Link href="/market" className="hover:text-green-700">السوق</Link>
@@ -195,7 +199,7 @@ export default function Home() {
           </p>
           <RegisterForm />
           <p className="mt-8 font-bold text-green-700">
-            SEMCHA MARKET – تجارتك تبدأ من هنا 🌱
+            SEMCHA MARKET – تجارتك تبدأ من هنا
           </p>
         </div>
       </section>

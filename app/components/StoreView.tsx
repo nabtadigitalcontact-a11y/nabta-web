@@ -347,7 +347,11 @@ export default function StoreView({ fromMarket = false }: { fromMarket?: boolean
         })}
       </div>
 
-      <p className="mt-10 text-center text-sm text-slate-400">مدعوم من SEMCHA MARKET 🌱</p>
+      <p className="mt-10 flex items-center justify-center gap-2 text-center text-sm text-slate-400">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/logo.png" alt="" className="h-6 w-6" />
+        مدعوم من SEMCHA MARKET
+      </p>
 
       {open && <OrderModal x={open} onClose={() => setOpen(null)} />}
     </main>
