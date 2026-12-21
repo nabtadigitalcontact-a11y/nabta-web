@@ -7,6 +7,7 @@ import {
   Store,
   isUnverified,
   reviewStatusOf,
+  isFeatured,
   listProducts,
   DbProduct,
   createOrder,
@@ -462,7 +463,9 @@ export default function StoreView({ fromMarket = false }: { fromMarket?: boolean
       )}
 
       <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
-        {items.map((x) => {
+        {[...items]
+          .sort((a, b) => Number(isFeatured(b)) - Number(isFeatured(a)))
+          .map((x) => {
           const thumb = x.images?.[0] ?? x.image_url;
           return (
             <article
@@ -482,6 +485,11 @@ export default function StoreView({ fromMarket = false }: { fromMarket?: boolean
                 <div className="flex h-36 items-center justify-center bg-slate-200 text-4xl">📦</div>
               )}
               <div className="p-3">
+                {isFeatured(x) && (
+                  <span className="mb-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                    ⭐ مميز
+                  </span>
+                )}
                 <h3 className="font-bold">{x.name}</h3>
                 <p className="mb-3 text-green-700">{x.price} دج</p>
                 <span className="block rounded-lg bg-green-700 p-2 text-center text-sm font-bold text-white">

@@ -1,5 +1,7 @@
 "use client";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { listFeaturedProducts, type FeaturedProduct } from "./lib/stores";
 import RegisterForm from "./RegisterForm";
 import CartButton from "./components/CartButton";
 import { PLANS } from "./lib/plans";
@@ -29,6 +31,14 @@ const FAQ = [
 ];
 
 export default function Home() {
+  const [featured, setFeatured] = useState<FeaturedProduct[]>([]);
+
+  useEffect(() => {
+    listFeaturedProducts()
+      .then(setFeatured)
+      .catch(() => {});
+  }, []);
+
   return (
     <main dir="rtl" className="min-h-screen bg-slate-50 text-slate-900">
       <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/90 backdrop-blur">
@@ -124,6 +134,45 @@ export default function Home() {
           </div>
         </div>
       </section>
+
+      {featured.length > 0 && (
+        <section id="featured" className="bg-white py-20">
+          <div className="mx-auto max-w-7xl px-6">
+            <div className="text-center">
+              <span className="inline-block rounded-full bg-amber-100 px-4 py-1.5 text-sm font-bold text-amber-800">
+                ⭐ منتجات مميزة
+              </span>
+              <h2 className="mt-4 text-3xl font-black">منتجات مختارة من متاجر التجار</h2>
+            </div>
+            <div className="mt-12 grid grid-cols-2 gap-5 md:grid-cols-4">
+              {featured.slice(0, 8).map((p) => {
+                const thumb = p.images?.[0] ?? p.image_url;
+                return (
+                  <Link
+                    key={p.id}
+                    href={`/market/${encodeURIComponent(p.store_slug)}`}
+                    className="group overflow-hidden rounded-2xl border bg-white transition hover:-translate-y-0.5 hover:shadow-lg"
+                  >
+                    {thumb ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={thumb} alt={p.name} className="h-36 w-full object-cover" />
+                    ) : (
+                      <div className="flex h-36 items-center justify-center bg-slate-200 text-4xl">📦</div>
+                    )}
+                    <div className="p-3">
+                      {p.store_name && (
+                        <p className="text-xs text-slate-400">{p.store_name}</p>
+                      )}
+                      <h3 className="truncate font-bold">{p.name}</h3>
+                      <p className="font-bold text-green-700">{p.price} دج</p>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
 
       <section id="pricing" className="py-20">
         <div className="mx-auto max-w-5xl px-6">

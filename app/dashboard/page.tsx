@@ -11,6 +11,8 @@ import {
   DbProduct,
   listOrders,
   setOrderStatus,
+  isFeatured,
+  setProductFeatured,
   DbOrder,
 } from "../lib/stores";
 import { subscriptionStatus } from "../lib/plans";
@@ -564,6 +566,11 @@ export default function Dashboard() {
                 )}
                 <div>
                   <p>
+                    {isFeatured(x) && (
+                      <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">
+                        مميز
+                      </span>
+                    )}
                     {x.name} — {x.price} دج
                     {x.images?.length > 1 && ` (${x.images.length} صور)`}
                   </p>
@@ -576,15 +583,35 @@ export default function Dashboard() {
                   )}
                 </div>
               </div>
-              <button
-                className="text-red-600"
-                onClick={async () => {
-                  await removeProduct(x.id);
-                  setItems(await listProducts(store.slug));
-                }}
-              >
-                حذف
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  className="text-xs font-bold text-amber-700"
+                  onClick={async () => {
+                    try {
+                      await setProductFeatured(x.id, !isFeatured(x));
+                      setItems(await listProducts(store.slug));
+                    } catch (e) {
+                      const msg = (e as { message?: string })?.message ?? "";
+                      setErr(
+                        /column|does not exist/i.test(msg)
+                          ? "المنتجات المميزة تحتاج تشغيل ملف supabase/migrations/011_featured_products.sql أولاً."
+                          : "تعذّر تحديث التمييز: " + msg
+                      );
+                    }
+                  }}
+                >
+                  {isFeatured(x) ? "إلغاء التمييز" : "⭐ تمييز"}
+                </button>
+                <button
+                  className="text-red-600"
+                  onClick={async () => {
+                    await removeProduct(x.id);
+                    setItems(await listProducts(store.slug));
+                  }}
+                >
+                  حذف
+                </button>
+              </div>
             </div>
           );
         })}

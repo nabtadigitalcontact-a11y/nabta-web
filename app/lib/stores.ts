@@ -88,7 +88,11 @@ export type DbProduct = {
   sizes: string[];
   colors: string[];
   store_slug: string;
+  featured?: boolean | null;
+  featured_until?: string | null;
 };
+
+export type FeaturedProduct = DbProduct & { store_name?: string };
 
 export async function listProducts(slug: string): Promise<DbProduct[]> {
   const { data, error } = await supabase
@@ -492,4 +496,40 @@ export async function addPayout(slug: string, amount: number, note?: string): Pr
     note: note?.trim() ? note.trim() : null,
   });
   if (error) throw error;
+}
+
+export function isFeatured(p: { featured?: boolean | null; featured_until?: string | null }): boolean {
+  if (!p.featured) return false;
+  if (p.featured_until && new Date(p.featured_until).getTime() <= Date.now()) return false;
+  return true;
+}
+
+export async function setProductFeatured(
+  id: string,
+  featured: boolean,
+  until?: string | null
+): Promise<void> {
+  const { error } = await supabase
+    .from("products")
+    .update({ featured, featured_until: featured ? until ?? null : null })
+    .eq("id", id);
+  if (error) throw error;
+}
+
+export async function listFeaturedProducts(): Promise<FeaturedProduct[]> {
+  const { data, error } = await supabase
+    .from("products")
+    .select("*")
+    .eq("featured", true)
+    .order("created_at", { ascending: false })
+    .limit(12);
+  if (error) throw error;
+  const rows = ((data ?? []) as DbProduct[]).filter(isFeatured);
+  if (rows.length === 0) return [];
+  let names = new Map<string, string>();
+  try {
+    const stores = await listStores();
+    names = new Map(stores.map((s) => [s.slug, s.name]));
+  } catch {}
+  return rows.map((p) => ({ ...p, store_name: names.get(p.store_slug) ?? p.store_slug }));
 }
