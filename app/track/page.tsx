@@ -57,6 +57,13 @@ function TrackContent() {
   const [result, setResult] = useState<TrackResult | null>(null);
   const prefilled = Boolean(initialId);
 
+  const [existingReview, setExistingReview] = useState<{ rating: number; comment: string | null } | null>(null);
+  const [reviewChecked, setReviewChecked] = useState(false);
+  const [rating, setRating] = useState(0);
+  const [comment, setComment] = useState("");
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewMsg, setReviewMsg] = useState("");
+
   const lookup = useCallback(async (id: string, ph: string) => {
     if (!id.trim() || ph.trim().length < 4) {
       setErr("أدخل رقم الطلب ورقم الهاتف.");
@@ -65,6 +72,11 @@ function TrackContent() {
     setBusy(true);
     setErr("");
     setResult(null);
+    setExistingReview(null);
+    setReviewChecked(false);
+    setRating(0);
+    setComment("");
+    setReviewMsg("");
     try {
       const { data, error } = await supabase.rpc("track_order", {
         p_order_id: id.trim(),
@@ -83,7 +95,18 @@ function TrackContent() {
         setErr("لم نجد طلباً بهذا الرقم والهاتف. تأكد من البيانات.");
         return;
       }
-      setResult(data as TrackResult);
+      const res = data as TrackResult;
+      setResult(res);
+      setReviewChecked(false);
+      try {
+        const { data: rev } = await supabase
+          .from("reviews")
+          .select("rating,comment")
+          .eq("order_id", res.order.id)
+          .maybeSingle();
+        if (rev) setExistingReview(rev as { rating: number; comment: string | null });
+      } catch {}
+      setReviewChecked(true);
     } catch {
       setErr("تعذّر البحث، حاول مرة أخرى.");
     } finally {
@@ -115,6 +138,44 @@ function TrackContent() {
 
   const cls =
     "w-full rounded-xl border border-slate-300 bg-white p-3 text-right outline-none focus:border-green-600";
+
+  const submitReview = async () => {
+    if (!order || reviewBusy) return;
+    if (rating < 1) {
+      setReviewMsg("اختر عدّ النجوم أولاً.");
+      return;
+    }
+    setReviewBusy(true);
+    setReviewMsg("");
+    try {
+      const { data, error } = await supabase.rpc("submit_review", {
+        p_order_id: order.id,
+        p_phone: phone.trim(),
+        p_rating: rating,
+        p_comment: comment.trim(),
+      });
+      if (error) {
+        const msg = error.message ?? "";
+        setReviewMsg(
+          /does not exist|function/i.test(msg)
+            ? "التقييمات تحتاج تشغيل ملف supabase/migrations/007_reviews.sql أولاً."
+            : "تعذّر إرسال التقييم: " + msg
+        );
+        return;
+      }
+      const res = data as { ok?: boolean; error?: string };
+      if (res?.error) {
+        setReviewMsg(res.error);
+        return;
+      }
+      setExistingReview({ rating, comment: comment.trim() || null });
+      setReviewMsg("تم إرسال تقييمك، شكراً لك ✓");
+    } catch {
+      setReviewMsg("تعذّر إرسال التقييم، حاول مرة أخرى.");
+    } finally {
+      setReviewBusy(false);
+    }
+  };
 
   const order = result?.order;
   const events = result?.events ?? [];
@@ -238,6 +299,55 @@ function TrackContent() {
                 );
               })}
             </ol>
+          )}
+        </div>
+      )}
+
+      {order && order.status === "delivered" && reviewChecked && (
+        <div className="mt-6 rounded-2xl border bg-white p-5">
+          <h2 className="font-black">تقييم المنتج</h2>
+          {existingReview ? (
+            <div className="mt-3">
+              <p className="text-lg text-amber-500">
+                {"★".repeat(existingReview.rating)}
+                <span className="text-slate-300">{"★".repeat(5 - existingReview.rating)}</span>
+              </p>
+              {existingReview.comment && (
+                <p className="mt-1 text-sm text-slate-600">{existingReview.comment}</p>
+              )}
+              {reviewMsg && <p className="mt-2 text-sm font-bold text-green-700">{reviewMsg}</p>}
+            </div>
+          ) : (
+            <div className="mt-3">
+              <p className="text-sm text-slate-600">كيف كان المنتج؟ تقييمك يساعد المشترين الآخرين.</p>
+              <div className="mt-3 flex gap-1 text-3xl">
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button
+                    key={n}
+                    onClick={() => setRating(n)}
+                    className={n <= rating ? "text-amber-500" : "text-slate-300"}
+                    aria-label={`${n} نجوم`}
+                  >
+                    ★
+                  </button>
+                ))}
+              </div>
+              <textarea
+                className="mt-3 w-full rounded-xl border border-slate-300 bg-white p-3 text-right text-sm outline-none focus:border-green-600"
+                rows={3}
+                placeholder="اكتب تعليقك (اختياري)..."
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+              />
+              <button
+                onClick={submitReview}
+                disabled={reviewBusy}
+                className="mt-3 w-full rounded-xl bg-green-700 p-3 font-bold text-white disabled:opacity-40"
+              >
+                {reviewBusy ? "جاري الإرسال..." : "إرسال التقييم"}
+              </button>
+              {reviewMsg && <p className="mt-2 text-center text-sm text-red-600">{reviewMsg}</p>}
+            </div>
           )}
         </div>
       )}

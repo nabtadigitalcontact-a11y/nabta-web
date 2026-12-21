@@ -15,6 +15,7 @@ import { subscriptionStatus } from "../lib/plans";
 import { WILAYAS, communesOf } from "../lib/algeria";
 import { addToCart } from "../lib/cart";
 import CartButton from "./CartButton";
+import { supabase } from "../lib/supabase";
 
 const COLOR_MAP: Record<string, string> = {
   أحمر: "#dc2626", احمر: "#dc2626", red: "#dc2626",
@@ -31,6 +32,23 @@ const COLOR_MAP: Record<string, string> = {
   بيج: "#d6c3a1", beige: "#d6c3a1",
   كحلي: "#1e3a5f", navy: "#1e3a5f",
 };
+
+type Review = {
+  rating: number;
+  comment: string | null;
+  reviewer_name: string | null;
+  created_at: string;
+};
+
+function Stars({ value }: { value: number }) {
+  const n = Math.max(0, Math.min(5, Math.round(value)));
+  return (
+    <span className="text-amber-500" aria-label={`${n} من 5`}>
+      {"★".repeat(n)}
+      <span className="text-slate-300">{"★".repeat(5 - n)}</span>
+    </span>
+  );
+}
 
 function Gallery({ photos, name }: { photos: string[]; name: string }) {
   const [active, setActive] = useState(0);
@@ -85,6 +103,20 @@ function OrderModal({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [done, setDone] = useState(false);
+  const [reviews, setReviews] = useState<Review[]>([]);
+
+  useEffect(() => {
+    supabase
+      .from("reviews")
+      .select("rating,comment,reviewer_name,created_at")
+      .eq("store_slug", storeSlug)
+      .eq("product_name", x.name)
+      .order("created_at", { ascending: false })
+      .limit(20)
+      .then(({ data }) => {
+        if (data) setReviews(data as Review[]);
+      });
+  }, [storeSlug, x.name]);
 
   const needSize = (x.sizes?.length ?? 0) > 0;
   const needColor = (x.colors?.length ?? 0) > 0;
@@ -167,6 +199,30 @@ function OrderModal({
           <>
             <Gallery photos={photos} name={x.name} />
             <p className="my-3 text-2xl font-black text-green-700">{x.price} دج</p>
+
+            {reviews.length > 0 && (() => {
+              const avg = reviews.reduce((a, r) => a + r.rating, 0) / reviews.length;
+              return (
+                <div className="mb-3 rounded-xl border bg-slate-50 p-3">
+                  <p className="flex items-center gap-2 text-sm font-bold">
+                    <Stars value={avg} />
+                    <span>
+                      {avg.toFixed(1)} من 5 ({reviews.length} تقييم)
+                    </span>
+                  </p>
+                  <div className="mt-2 flex max-h-32 flex-col gap-2 overflow-y-auto">
+                    {reviews.slice(0, 5).map((r, i) => (
+                      <div key={i} className="text-xs">
+                        <p className="font-bold">
+                          {r.reviewer_name ?? "مشترٍ"} <Stars value={r.rating} />
+                        </p>
+                        {r.comment && <p className="text-slate-600">{r.comment}</p>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
 
             {needColor && (
               <div className="mb-3">
