@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import {
   fetchStore,
   Store,
+  isUnverified,
   listProducts,
   DbProduct,
   createOrder,
@@ -282,6 +283,8 @@ export default function StoreView({ fromMarket = false }: { fromMarket?: boolean
 
   const expired =
     Boolean(store.subscription_expires_at) && !subscriptionStatus(store).active;
+  const pending = isUnverified(store);
+  const closed = expired || pending;
 
   return (
     <main dir="rtl" className="mx-auto min-h-screen max-w-3xl bg-slate-50 p-5">
@@ -297,7 +300,12 @@ export default function StoreView({ fromMarket = false }: { fromMarket?: boolean
         {store.wilaya && <p className="mt-1 text-green-100">📍 {store.wilaya}</p>}
       </header>
 
-      {expired && (
+      {pending && (
+        <div className="mb-6 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-center font-bold text-amber-800">
+          هذا المتجر قيد التفعيل — لم يُؤكَّد بعد.
+        </div>
+      )}
+      {!pending && expired && (
         <div className="mb-6 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-center font-bold text-amber-800">
           هذا المتجر مغلق مؤقتاً — اشتراك التاجر منتهي.
         </div>
@@ -314,11 +322,11 @@ export default function StoreView({ fromMarket = false }: { fromMarket?: boolean
             <article
               key={x.id}
               onClick={() => {
-                if (!expired) setOpen(x);
+                if (!closed) setOpen(x);
               }}
               className={
                 "overflow-hidden rounded-2xl border bg-white " +
-                (expired ? "opacity-60" : "cursor-pointer")
+                (closed ? "opacity-60" : "cursor-pointer")
               }
             >
               {thumb ? (
@@ -331,7 +339,7 @@ export default function StoreView({ fromMarket = false }: { fromMarket?: boolean
                 <h3 className="font-bold">{x.name}</h3>
                 <p className="mb-3 text-green-700">{x.price} دج</p>
                 <span className="block rounded-lg bg-green-700 p-2 text-center text-sm font-bold text-white">
-                  {expired ? "المتجر مغلق مؤقتاً" : "اطلب الآن"}
+                  {pending ? "قيد التفعيل" : expired ? "المتجر مغلق مؤقتاً" : "اطلب الآن"}
                 </span>
               </div>
             </article>

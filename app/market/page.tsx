@@ -22,7 +22,8 @@ export default function MarketPage() {
     () =>
       stores.filter(
         (s) =>
-          !s.subscription_expires_at || subscriptionStatus(s).active
+          s.verified_at !== null &&
+          (!s.subscription_expires_at || subscriptionStatus(s).active)
       ),
     [stores]
   );

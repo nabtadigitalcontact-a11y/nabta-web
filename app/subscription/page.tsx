@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { activateSubscription, fetchMyStore, type Store } from "../lib/stores";
+import { activateSubscription, fetchMyStore, isUnverified, type Store } from "../lib/stores";
 import { PLANS, subscriptionStatus, type PlanId } from "../lib/plans";
 
 function formatDate(iso: string | null | undefined): string {
@@ -65,6 +65,7 @@ export default function SubscriptionPage() {
   }
 
   const sub = subscriptionStatus(store);
+  const unverified = isUnverified(store);
   const totalDays = sub.plan?.days ?? 0;
   const progress =
     sub.active && totalDays > 0
@@ -85,6 +86,20 @@ export default function SubscriptionPage() {
           ← العودة إلى لوحة التحكم
         </Link>
       </div>
+
+      {unverified && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4">
+          <p className="font-bold text-amber-800">
+            فعّل متجرك بالكود أولاً قبل اختيار الباقة.
+          </p>
+          <Link
+            href="/verify"
+            className="rounded-lg bg-amber-700 px-4 py-2 text-sm font-bold text-white"
+          >
+            تفعيل المتجر
+          </Link>
+        </div>
+      )}
 
       <div className="rounded-3xl border bg-white p-6 shadow-sm">
         <p className="text-sm font-bold text-slate-500">حالة الاشتراك</p>
@@ -173,7 +188,7 @@ export default function SubscriptionPage() {
               </ul>
               <button
                 onClick={() => buy(plan.id)}
-                disabled={busy !== null}
+                disabled={busy !== null || unverified}
                 className={
                   "mt-6 w-full rounded-xl p-3 font-bold disabled:opacity-40 " +
                   (isYearly

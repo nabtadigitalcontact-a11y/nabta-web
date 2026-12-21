@@ -191,7 +191,7 @@ export default function Home() {
         <div className="mx-auto max-w-md rounded-3xl border bg-white p-8 text-center shadow-sm">
           <h2 className="text-3xl font-black">ابدأ تجارتك معنا اليوم</h2>
           <p className="mt-4 text-slate-600">
-            أنشئ متجرك ثم اختر الباقة الشهرية أو السنوية.
+            أنشئ متجرك، فعّله بالكود، ثم اختر الباقة الشهرية أو السنوية.
           </p>
           <RegisterForm />
           <p className="mt-8 font-bold text-green-700">

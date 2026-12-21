@@ -14,6 +14,7 @@ import {
   DbOrder,
 } from "../lib/stores";
 import { subscriptionStatus } from "../lib/plans";
+import { isUnverified } from "../lib/stores";
 
 const MAX_IMAGES = 5;
 
@@ -143,6 +144,23 @@ export default function Dashboard() {
     <main dir="rtl" className="mx-auto max-w-2xl p-5">
       <h1 className="text-2xl font-black text-green-700">🌱 {store.name}</h1>
       <p className="text-slate-500">مرحباً {store.owner}</p>
+
+      {isUnverified(store) && (
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4">
+          <div>
+            <p className="font-bold text-amber-800">متجرك غير مفعّل بعد</p>
+            <p className="text-sm text-amber-700">
+              أدخل كود التفعيل المُرسل إلى بريدك الإلكتروني أو رقم هاتفك.
+            </p>
+          </div>
+          <Link
+            href="/verify"
+            className="rounded-lg bg-amber-700 px-4 py-2 text-sm font-bold text-white"
+          >
+            تفعيل المتجر
+          </Link>
+        </div>
+      )}
 
       {(() => {
         const sub = subscriptionStatus(store);

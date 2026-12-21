@@ -12,6 +12,8 @@ export type Store = {
   subscription_plan?: string | null;
   subscription_started_at?: string | null;
   subscription_expires_at?: string | null;
+  verified_at?: string | null;
+  verification_method?: string | null;
 };
 
 const K = "nabta-stores";
@@ -252,6 +254,7 @@ export type StoreSummary = {
   wilaya?: string | null;
   subscription_plan?: string | null;
   subscription_expires_at?: string | null;
+  verified_at?: string | null;
   product_count?: number;
 };
 
@@ -259,7 +262,7 @@ export async function listStores(): Promise<StoreSummary[]> {
   const [storesRes, productsRes] = await Promise.all([
     supabase
       .from("stores")
-      .select("slug,name,owner,wilaya,subscription_plan,subscription_expires_at")
+      .select("*")
       .order("created_at", { ascending: false }),
     supabase.from("products").select("store_slug"),
   ]);
@@ -275,4 +278,71 @@ export async function listStores(): Promise<StoreSummary[]> {
     ...s,
     product_count: counts.get(s.slug) ?? 0,
   }));
+}
+
+export type VerificationMethod = "email" | "phone";
+
+export function toE164(phone: string): string {
+  const raw = phone.trim();
+  const digits = raw.replace(/\D/g, "");
+  if (raw.startsWith("+")) return "+" + digits;
+  if (digits.startsWith("0")) return "+213" + digits.slice(1);
+  return "+213" + digits;
+}
+
+export function isUnverified(store: { verified_at?: string | null } | null): boolean {
+  // undefined = column not migrated yet -> treat legacy stores as verified
+  return store?.verified_at === null;
+}
+
+export async function sendStoreVerificationCode(
+  method: VerificationMethod,
+  target: string
+): Promise<void> {
+  if (method === "email") {
+    const { error } = await supabase.auth.signInWithOtp({
+      email: target,
+      options: { shouldCreateUser: true },
+    });
+    if (error) throw error;
+  } else {
+    const { error } = await supabase.auth.updateUser({ phone: toE164(target) });
+    if (error) throw error;
+  }
+}
+
+export async function verifyStoreCode(
+  slug: string,
+  method: VerificationMethod,
+  target: string,
+  token: string
+): Promise<Store> {
+  if (method === "email") {
+    const { error } = await supabase.auth.verifyOtp({
+      email: target,
+      token,
+      type: "email",
+    });
+    if (error) throw error;
+  } else {
+    const { error } = await supabase.auth.verifyOtp({
+      phone: toE164(target),
+      token,
+      type: "phone_change",
+    });
+    if (error) throw error;
+  }
+
+  const { data, error } = await supabase
+    .from("stores")
+    .update({
+      verified_at: new Date().toISOString(),
+      verification_method: method,
+    })
+    .eq("slug", slug)
+    .select("*")
+    .single();
+  if (error) throw error;
+
+  return { ...(data as Omit<Store, "products">), products: [] } as Store;
 }

@@ -74,7 +74,7 @@ if (!user) {
     save(store);
     setCurrent(slug);
 
-    router.push("/dashboard");
+    router.push("/verify");
   };
 
   return (
@@ -106,7 +106,7 @@ if (!user) {
         onClick={submit}
         className="rounded-xl bg-green-600 py-3 font-bold text-white disabled:opacity-40"
       >
-        {loading ? "جاري إنشاء المتجر..." : "إنشاء متجري مجانًا"}
+        {loading ? "جاري إنشاء المتجر..." : "إنشاء المتجر والمتابعة إلى التفعيل"}
       </button>
 
       {error && (
