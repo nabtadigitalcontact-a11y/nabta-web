@@ -166,6 +166,9 @@ export default function AccountPage() {
             SEMCHA MARKET
           </Link>
           <nav className="flex items-center gap-3 text-sm font-bold">
+            <Link href="/track" className="text-slate-700 hover:text-green-700">
+              تتبع طلب
+            </Link>
             <Link href="/cart" className="text-slate-700 hover:text-green-700">
               السلة
             </Link>
@@ -295,6 +298,12 @@ export default function AccountPage() {
                           <p className="text-xs text-slate-500">
                             {STATUS_LABELS[o.status] ?? o.status}
                           </p>
+                          <Link
+                            href={`/track?id=${encodeURIComponent(o.id)}`}
+                            className="mt-1 inline-block text-xs font-bold text-green-700 underline"
+                          >
+                            تتبع الطلب
+                          </Link>
                         </div>
                       </div>
                     </div>

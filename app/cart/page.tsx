@@ -21,7 +21,7 @@ export default function CartPage() {
   const [delivery, setDelivery] = useState<"home" | "office">("home");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [done, setDone] = useState(0);
+  const [doneIds, setDoneIds] = useState<string[]>([]);
 
   useEffect(() => {
     const sync = () => setItems(getCart());
@@ -88,7 +88,7 @@ export default function CartPage() {
       } catch {}
 
       clearCart();
-      setDone(ids.length);
+      setDoneIds(ids);
     } catch (e) {
       console.error(e);
       setErr("تعذّر إرسال بعض الطلبات، حاول مرة أخرى.");
@@ -109,6 +109,9 @@ export default function CartPage() {
             SEMCHA MARKET
           </Link>
           <nav className="flex items-center gap-3 text-sm font-bold">
+            <Link href="/track" className="text-slate-700 hover:text-green-700">
+              تتبع طلب
+            </Link>
             <Link href="/account" className="text-slate-700 hover:text-green-700">
               حسابي
             </Link>
@@ -122,15 +125,28 @@ export default function CartPage() {
       <div className="mx-auto max-w-4xl p-5">
         <h1 className="mb-5 text-2xl font-black">سلة الطلبات</h1>
 
-        {done > 0 ? (
+        {doneIds.length > 0 ? (
           <div className="rounded-3xl border bg-white p-8 text-center shadow-sm">
             <p className="text-4xl">✅</p>
             <h2 className="mt-3 text-xl font-black text-green-700">
-              تم إرسال {done} طلب بنجاح
+              تم إرسال {doneIds.length} طلب بنجاح
             </h2>
             <p className="mt-2 text-slate-600">
-              سيتواصل معك التاجر لتأكيد الطلب. يمكنك متابعة طلباتك من حسابك.
+              احتفظ برقم الطلب لمتابعته، وسيتواصل معك التاجر لتأكيد الطلب.
             </p>
+            <div className="mx-auto mt-4 flex max-w-md flex-col gap-2 text-sm">
+              {doneIds.map((id) => (
+                <div key={id} className="flex items-center justify-between gap-2 rounded-xl border p-2">
+                  <span className="break-all text-xs text-slate-500" dir="ltr">{id}</span>
+                  <Link
+                    href={`/track?id=${encodeURIComponent(id)}`}
+                    className="shrink-0 text-xs font-bold text-green-700 underline"
+                  >
+                    تتبع الطلب
+                  </Link>
+                </div>
+              ))}
+            </div>
             <div className="mt-6 flex flex-wrap justify-center gap-3">
               <Link href="/account" className="rounded-xl bg-green-700 px-6 py-3 font-bold text-white">
                 طلباتي في حسابي

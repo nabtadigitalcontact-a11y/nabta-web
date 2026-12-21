@@ -46,6 +46,12 @@ export default function Home() {
             <a href="#about" className="hover:text-green-700">من نحن</a>
           </nav>
           <div className="flex items-center gap-2">
+            <Link
+              href="/track"
+              className="hidden rounded-xl px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-100 sm:block"
+            >
+              تتبع طلب
+            </Link>
             <CartButton />
             <Link
               href="/account"
