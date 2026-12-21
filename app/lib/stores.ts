@@ -20,6 +20,7 @@ export type Store = {
   document_uploaded_at?: string | null;
   review_note?: string | null;
   reviewed_at?: string | null;
+  commission_rate?: number | string | null;
 };
 
 const K = "nabta-stores";
@@ -268,6 +269,7 @@ export type StoreSummary = {
   document_uploaded_at?: string | null;
   review_note?: string | null;
   reviewed_at?: string | null;
+  commission_rate?: number | string | null;
   product_count?: number;
 };
 
@@ -446,4 +448,48 @@ export async function reviewStore(
     .single();
   if (error) throw error;
   return { ...(data as Omit<Store, "products">), products: [] } as Store;
+}
+
+export type Payout = {
+  id: string;
+  store_slug: string;
+  amount: number;
+  note: string | null;
+  paid_at: string;
+};
+
+export async function setCommissionRate(slug: string, rate: number): Promise<Store> {
+  if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
+    throw new Error("نسبة العمولة يجب أن تكون بين 0 و100.");
+  }
+  const { data, error } = await supabase
+    .from("stores")
+    .update({ commission_rate: rate })
+    .eq("slug", slug)
+    .select("*")
+    .single();
+  if (error) throw error;
+  return { ...(data as Omit<Store, "products">), products: [] } as Store;
+}
+
+export async function listPayouts(slug: string): Promise<Payout[]> {
+  const { data, error } = await supabase
+    .from("payouts")
+    .select("*")
+    .eq("store_slug", slug)
+    .order("paid_at", { ascending: false });
+  if (error) throw error;
+  return (data ?? []) as Payout[];
+}
+
+export async function addPayout(slug: string, amount: number, note?: string): Promise<void> {
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new Error("أدخل مبلغ تحويل صحيحاً.");
+  }
+  const { error } = await supabase.from("payouts").insert({
+    store_slug: slug,
+    amount,
+    note: note?.trim() ? note.trim() : null,
+  });
+  if (error) throw error;
 }

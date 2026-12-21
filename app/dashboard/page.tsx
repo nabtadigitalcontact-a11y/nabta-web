@@ -14,6 +14,7 @@ import {
   DbOrder,
 } from "../lib/stores";
 import { subscriptionStatus } from "../lib/plans";
+import { buildStatement, commissionRateOf } from "../lib/statement";
 import { isUnverified, reviewStatusOf, isAdmin } from "../lib/stores";
 
 const MAX_IMAGES = 5;
@@ -243,6 +244,30 @@ export default function Dashboard() {
               className="rounded-lg bg-green-700 px-4 py-2 text-sm font-bold text-white"
             >
               {sub.active ? "إدارة الاشتراك" : "تفعيل الاشتراك"}
+            </a>
+          </div>
+        );
+      })()}
+
+      {(() => {
+        const st = buildStatement(orders, commissionRateOf(store));
+        return (
+          <div className="my-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white p-4">
+            <div>
+              <p className="text-sm text-slate-500">كشف الحساب</p>
+              <p className="font-bold text-green-700">
+                صافي مستحق: {st.netTotal.toLocaleString("ar-DZ")} دج
+              </p>
+              <p className="text-xs text-slate-500">
+                مبيعات مسلّمة: {st.deliveredGoods.toLocaleString("ar-DZ")} دج • العمولة ({st.rate}%):{" "}
+                {st.commissionTotal.toLocaleString("ar-DZ")} دج
+              </p>
+            </div>
+            <a
+              href="/statement"
+              className="rounded-lg bg-green-700 px-4 py-2 text-sm font-bold text-white"
+            >
+              كشف الحساب
             </a>
           </div>
         );

@@ -4,14 +4,17 @@ import Link from "next/link";
 import {
   DOCUMENT_LABELS,
   REVIEW_LABELS,
+  addPayout,
   isAdmin,
   listStores,
   reviewStore,
+  setCommissionRate,
   reviewStatusOf,
   type ReviewStatus,
   type StoreSummary,
 } from "../lib/stores";
 import { subscriptionStatus } from "../lib/plans";
+import { commissionRateOf } from "../lib/statement";
 import { supabase } from "../lib/supabase";
 
 const FILTERS: { id: "all" | ReviewStatus; label: string }[] = [
@@ -29,6 +32,10 @@ export default function AdminPage() {
   const [filter, setFilter] = useState<"all" | ReviewStatus>("pending");
   const [q, setQ] = useState("");
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [rates, setRates] = useState<Record<string, string>>({});
+  const [payAmounts, setPayAmounts] = useState<Record<string, string>>({});
+  const [payNotes, setPayNotes] = useState<Record<string, string>>({});
+  const [rowBusy, setRowBusy] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState("");
 
@@ -98,6 +105,46 @@ export default function AdminPage() {
       );
     } finally {
       setBusy(null);
+    }
+  };
+
+  const saveRate = async (slug: string) => {
+    if (rowBusy) return;
+    setRowBusy(slug);
+    setErr("");
+    try {
+      const rate = parseFloat((rates[slug] ?? "").replace(",", "."));
+      if (!Number.isFinite(rate)) throw new Error("أدخل نسبة صحيحة.");
+      await setCommissionRate(slug, rate);
+      await load();
+      setRates((r) => ({ ...r, [slug]: "" }));
+    } catch (e) {
+      setErr("تعذّر حفظ نسبة العمولة: " + ((e as { message?: string })?.message ?? ""));
+    } finally {
+      setRowBusy(null);
+    }
+  };
+
+  const recordPayout = async (slug: string) => {
+    if (rowBusy) return;
+    setRowBusy(slug);
+    setErr("");
+    try {
+      const amount = parseFloat((payAmounts[slug] ?? "").replace(",", "."));
+      await addPayout(slug, amount, payNotes[slug]);
+      await load();
+      setPayAmounts((a) => ({ ...a, [slug]: "" }));
+      setPayNotes((n) => ({ ...n, [slug]: "" }));
+    } catch (e) {
+      const detail = (e as { message?: string })?.message ?? "";
+      const missing = /does not exist|relation|policy/i.test(detail);
+      setErr(
+        "تعذّر تسجيل التحويل: " +
+          detail +
+          (missing ? " — شغّل ملف supabase/migrations/004_commissions.sql على قاعدة البيانات أولاً." : "")
+      );
+    } finally {
+      setRowBusy(null);
     }
   };
 
@@ -266,6 +313,48 @@ export default function AdminPage() {
                   className="rounded-lg bg-slate-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-40"
                 >
                   إيقاف
+                </button>
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3 text-sm">
+                <span className="text-slate-500">نسبة العمولة:</span>
+                <input
+                  inputMode="decimal"
+                  className="w-20 rounded-lg border border-slate-300 p-2 text-center"
+                  placeholder={String(commissionRateOf(s))}
+                  value={rates[s.slug] ?? ""}
+                  onChange={(e) => setRates({ ...rates, [s.slug]: e.target.value })}
+                />
+                <span className="text-slate-500">%</span>
+                <button
+                  onClick={() => saveRate(s.slug)}
+                  disabled={rowBusy !== null}
+                  className="rounded-lg bg-green-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-40"
+                >
+                  حفظ النسبة (الحالية {commissionRateOf(s)}%)
+                </button>
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+                <input
+                  inputMode="decimal"
+                  className="w-32 rounded-lg border border-slate-300 p-2"
+                  placeholder="مبلغ التحويل (دج)"
+                  value={payAmounts[s.slug] ?? ""}
+                  onChange={(e) => setPayAmounts({ ...payAmounts, [s.slug]: e.target.value })}
+                />
+                <input
+                  className="flex-1 rounded-lg border border-slate-300 p-2"
+                  placeholder="ملاحظة التحويل (اختياري)"
+                  value={payNotes[s.slug] ?? ""}
+                  onChange={(e) => setPayNotes({ ...payNotes, [s.slug]: e.target.value })}
+                />
+                <button
+                  onClick={() => recordPayout(s.slug)}
+                  disabled={rowBusy !== null}
+                  className="rounded-lg bg-slate-800 px-3 py-2 text-xs font-bold text-white disabled:opacity-40"
+                >
+                  تسجيل تحويل
                 </button>
               </div>
             </div>
