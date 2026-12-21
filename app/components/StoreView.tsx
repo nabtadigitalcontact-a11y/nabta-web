@@ -103,6 +103,8 @@ function OrderModal({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [done, setDone] = useState(false);
+  const [coupon, setCoupon] = useState("");
+  const [discount, setDiscount] = useState(0);
   const [reviews, setReviews] = useState<Review[]>([]);
 
   useEffect(() => {
@@ -151,7 +153,7 @@ function OrderModal({
     if (!f.commune) return setErr("اختر البلدية.");
     setBusy(true);
     try {
-      await createOrder({
+      const orderId = await createOrder({
         productId: x.id,
         quantity: qty,
         size,
@@ -162,6 +164,17 @@ function OrderModal({
         commune: f.commune.trim(),
         deliveryType: delivery,
       });
+      if (coupon.trim()) {
+        try {
+          const { data: cp } = await supabase.rpc("apply_coupon", {
+            p_order_id: orderId,
+            p_phone: f.phone.trim(),
+            p_code: coupon.trim(),
+          });
+          const res = cp as { ok?: boolean; discount?: number } | null;
+          if (res?.ok && res.discount) setDiscount(Number(res.discount));
+        } catch {}
+      }
       setDone(true);
     } catch (e) {
       console.error(e);
@@ -190,6 +203,11 @@ function OrderModal({
           <div className="py-10 text-center">
             <p className="mb-2 text-5xl">✅</p>
             <p className="text-lg font-bold text-green-700">تم استلام طلبك</p>
+            {discount > 0 && (
+              <p className="mt-2 font-bold text-green-700">
+                تم تطبيق خصم: {discount.toLocaleString("ar-DZ")} دج
+              </p>
+            )}
             <p className="mt-1 text-slate-500">سيتصل بك البائع قريبًا لتأكيد الطلب.</p>
             <button onClick={onClose} className="mt-6 rounded-xl bg-green-700 px-6 py-3 font-bold text-white">
               إغلاق
@@ -329,6 +347,14 @@ function OrderModal({
                 <p className="text-xl font-black text-green-700">{total} دج</p>
               </div>
             </div>
+
+            <input
+              className={cls}
+              placeholder="كود الخصم (اختياري)"
+              value={coupon}
+              onChange={(e) => setCoupon(e.target.value.toUpperCase())}
+              dir="ltr"
+            />
 
             {err && <p className="mb-2 text-sm text-red-600">{err}</p>}
             <button

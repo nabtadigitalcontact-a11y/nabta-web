@@ -22,6 +22,8 @@ export default function CartPage() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [doneIds, setDoneIds] = useState<string[]>([]);
+  const [codes, setCodes] = useState<Record<string, string>>({});
+  const [doneDiscount, setDoneDiscount] = useState(0);
 
   useEffect(() => {
     const sync = () => setItems(getCart());
@@ -43,6 +45,11 @@ export default function CartPage() {
     () => new Set(items.map((i) => i.storeSlug)).size,
     [items]
   );
+  const storesInCart = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const it of items) if (!map.has(it.storeSlug)) map.set(it.storeSlug, it.storeName);
+    return Array.from(map.entries());
+  }, [items]);
 
   const cls =
     "w-full rounded-xl border border-slate-300 bg-white p-3 text-right outline-none focus:border-green-600";
@@ -59,6 +66,8 @@ export default function CartPage() {
     setBusy(true);
     try {
       const ids: string[] = [];
+      const applied = new Set<string>();
+      let totalDiscount = 0;
       for (const it of items) {
         const id = await createOrder({
           productId: it.productId,
@@ -72,6 +81,19 @@ export default function CartPage() {
           deliveryType: delivery,
         });
         ids.push(id);
+        const code = (codes[it.storeSlug] ?? "").trim();
+        if (code && !applied.has(it.storeSlug)) {
+          applied.add(it.storeSlug);
+          try {
+            const { data: cp } = await supabase.rpc("apply_coupon", {
+              p_order_id: id,
+              p_phone: f.phone.trim(),
+              p_code: code,
+            });
+            const res = cp as { ok?: boolean; discount?: number } | null;
+            if (res?.ok && res.discount) totalDiscount += Number(res.discount);
+          } catch {}
+        }
       }
 
       // Best-effort: attach the orders to the logged-in buyer account (needs 005 migration)
@@ -88,6 +110,7 @@ export default function CartPage() {
       } catch {}
 
       clearCart();
+      setDoneDiscount(totalDiscount);
       setDoneIds(ids);
     } catch (e) {
       console.error(e);
@@ -134,6 +157,11 @@ export default function CartPage() {
             <p className="mt-2 text-slate-600">
               احتفظ برقم الطلب لمتابعته، وسيتواصل معك التاجر لتأكيد الطلب.
             </p>
+            {doneDiscount > 0 && (
+              <p className="mt-2 font-bold text-green-700">
+                تم تطبيق خصومات بقيمة {doneDiscount.toLocaleString("ar-DZ")} دج
+              </p>
+            )}
             <div className="mx-auto mt-4 flex max-w-md flex-col gap-2 text-sm">
               {doneIds.map((id) => (
                 <div key={id} className="flex items-center justify-between gap-2 rounded-xl border p-2">
@@ -276,6 +304,29 @@ export default function CartPage() {
                   </label>
                 </div>
               </div>
+
+              {storesInCart.length > 0 && (
+                <div className="mt-4 rounded-xl border bg-slate-50 p-3">
+                  <p className="mb-2 text-sm font-bold">كود الخصم (اختياري)</p>
+                  <div className="flex flex-col gap-2">
+                    {storesInCart.map(([slug, name]) => (
+                      <input
+                        key={slug}
+                        className={cls}
+                        placeholder={`كود خصم متجر ${name}`}
+                        dir="ltr"
+                        value={codes[slug] ?? ""}
+                        onChange={(e) =>
+                          setCodes({ ...codes, [slug]: e.target.value.toUpperCase() })
+                        }
+                      />
+                    ))}
+                  </div>
+                  <p className="mt-1 text-xs text-slate-400">
+                    يُطبَّق كوبون كل متجر على أول طلب منه في هذه السلة.
+                  </p>
+                </div>
+              )}
 
               {err && <p className="mt-3 text-center text-sm text-red-600">{err}</p>}
 

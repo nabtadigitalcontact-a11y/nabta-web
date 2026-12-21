@@ -14,6 +14,19 @@ import {
   DbOrder,
 } from "../lib/stores";
 import { subscriptionStatus } from "../lib/plans";
+
+type Coupon = {
+  id: string;
+  code: string;
+  discount_type: "percent" | "fixed";
+  discount_value: number;
+  min_total: number;
+  usage_limit: number | null;
+  used_count: number;
+  active: boolean;
+  expires_at: string | null;
+  created_at: string;
+};
 import { buildStatement, commissionRateOf } from "../lib/statement";
 import { supabase } from "../lib/supabase";
 import { isUnverified, reviewStatusOf, isAdmin } from "../lib/stores";
@@ -69,6 +82,17 @@ export default function Dashboard() {
   const [chatText, setChatText] = useState<Record<string, string>>({});
   const [chatBusy, setChatBusy] = useState<string | null>(null);
   const [chatErr, setChatErr] = useState("");
+  const [coupons, setCoupons] = useState<Coupon[]>([]);
+  const [couponForm, setCouponForm] = useState({
+    code: "",
+    type: "percent" as "percent" | "fixed",
+    value: "",
+    min: "",
+    limit: "",
+    expires: "",
+  });
+  const [couponBusy, setCouponBusy] = useState(false);
+  const [couponMsg, setCouponMsg] = useState("");
   const [issues, setIssues] = useState<
     {
       id: string;
@@ -97,6 +121,14 @@ export default function Dashboard() {
           .order("created_at", { ascending: false })
           .then(({ data }) => {
             if (data) setIssues(data as typeof issues);
+          });
+        supabase
+          .from("coupons")
+          .select("*")
+          .eq("store_slug", s.slug)
+          .order("created_at", { ascending: false })
+          .then(({ data }) => {
+            if (data) setCoupons(data as Coupon[]);
           });
       }
       setReady(true);
@@ -158,6 +190,67 @@ export default function Dashboard() {
     } finally {
       setChatBusy(null);
     }
+  };
+
+  const reloadCoupons = async (slug: string) => {
+    const { data } = await supabase
+      .from("coupons")
+      .select("*")
+      .eq("store_slug", slug)
+      .order("created_at", { ascending: false });
+    if (data) setCoupons(data as Coupon[]);
+  };
+
+  const addCoupon = async () => {
+    if (couponBusy || !store) return;
+    setCouponMsg("");
+    const code = couponForm.code.trim().toUpperCase();
+    const value = parseFloat(couponForm.value.replace(",", "."));
+    if (code.length < 3) return setCouponMsg("أدخل كوداً من 3 أحرف على الأقل.");
+    if (!Number.isFinite(value) || value <= 0) return setCouponMsg("أدخل قيمة خصم صحيحة.");
+    if (couponForm.type === "percent" && value > 100) return setCouponMsg("النسبة لا تتجاوز 100%.");
+    setCouponBusy(true);
+    try {
+      const min = parseFloat(couponForm.min.replace(",", "."));
+      const limit = parseInt(couponForm.limit, 10);
+      const { error } = await supabase.from("coupons").insert({
+        store_slug: store.slug,
+        code,
+        discount_type: couponForm.type,
+        discount_value: value,
+        min_total: Number.isFinite(min) && min > 0 ? min : 0,
+        usage_limit: Number.isFinite(limit) && limit > 0 ? limit : null,
+        expires_at: couponForm.expires ? new Date(couponForm.expires + "T23:59:59").toISOString() : null,
+      });
+      if (error) {
+        const msg = error.message ?? "";
+        setCouponMsg(
+          /relation|does not exist/i.test(msg)
+            ? "الكوبونات تحتاج تشغيل ملف supabase/migrations/010_coupons.sql أولاً."
+            : /duplicate|unique/i.test(msg)
+            ? "هذا الكود موجود مسبقاً."
+            : "تعذّر إنشاء الكوبون: " + msg
+        );
+        return;
+      }
+      setCouponForm({ code: "", type: "percent", value: "", min: "", limit: "", expires: "" });
+      await reloadCoupons(store.slug);
+      setCouponMsg("تم إنشاء الكوبون ✓");
+    } catch {
+      setCouponMsg("تعذّر إنشاء الكوبون.");
+    } finally {
+      setCouponBusy(false);
+    }
+  };
+
+  const toggleCoupon = async (c: Coupon) => {
+    await supabase.from("coupons").update({ active: !c.active }).eq("id", c.id);
+    if (store) await reloadCoupons(store.slug);
+  };
+
+  const deleteCoupon = async (c: Coupon) => {
+    await supabase.from("coupons").delete().eq("id", c.id);
+    if (store) await reloadCoupons(store.slug);
   };
 
   if (!ready) return null;
@@ -598,6 +691,107 @@ export default function Dashboard() {
                 {chatErr && <p className="mt-2 text-xs text-red-600">{chatErr}</p>}
               </div>
             )}
+          </div>
+        ))}
+      </div>
+
+      <h2 className="mb-3 mt-10 font-bold">كوبونات التخفيض ({coupons.length})</h2>
+      <div className="mb-4 rounded-xl border bg-white p-4">
+        <div className="grid gap-2 sm:grid-cols-2">
+          <input
+            className="rounded-lg border border-slate-300 p-2 text-sm"
+            placeholder="الكود (مثال: WELCOME10)"
+            dir="ltr"
+            value={couponForm.code}
+            onChange={(e) => setCouponForm({ ...couponForm, code: e.target.value.toUpperCase() })}
+          />
+          <select
+            className="rounded-lg border border-slate-300 p-2 text-sm"
+            value={couponForm.type}
+            onChange={(e) =>
+              setCouponForm({ ...couponForm, type: e.target.value as "percent" | "fixed" })
+            }
+          >
+            <option value="percent">نسبة مئوية %</option>
+            <option value="fixed">مبلغ ثابت (دج)</option>
+          </select>
+          <input
+            className="rounded-lg border border-slate-300 p-2 text-sm"
+            placeholder={couponForm.type === "percent" ? "قيمة الخصم %" : "قيمة الخصم دج"}
+            inputMode="decimal"
+            value={couponForm.value}
+            onChange={(e) => setCouponForm({ ...couponForm, value: e.target.value })}
+          />
+          <input
+            className="rounded-lg border border-slate-300 p-2 text-sm"
+            placeholder="الحد الأدنى للطلب (اختياري)"
+            inputMode="decimal"
+            value={couponForm.min}
+            onChange={(e) => setCouponForm({ ...couponForm, min: e.target.value })}
+          />
+          <input
+            className="rounded-lg border border-slate-300 p-2 text-sm"
+            placeholder="عدد الاستخدامات (اختياري)"
+            inputMode="numeric"
+            value={couponForm.limit}
+            onChange={(e) => setCouponForm({ ...couponForm, limit: e.target.value })}
+          />
+          <input
+            className="rounded-lg border border-slate-300 p-2 text-sm"
+            type="date"
+            value={couponForm.expires}
+            onChange={(e) => setCouponForm({ ...couponForm, expires: e.target.value })}
+          />
+        </div>
+        <button
+          onClick={addCoupon}
+          disabled={couponBusy}
+          className="mt-3 w-full rounded-lg bg-green-700 p-3 font-bold text-white disabled:opacity-40"
+        >
+          {couponBusy ? "جاري الإنشاء..." : "إنشاء كوبون"}
+        </button>
+        {couponMsg && <p className="mt-2 text-center text-sm text-slate-600">{couponMsg}</p>}
+      </div>
+
+      <div className="flex flex-col gap-2">
+        {coupons.length === 0 && (
+          <p className="text-sm text-slate-500">لا توجد كوبونات بعد.</p>
+        )}
+        {coupons.map((c) => (
+          <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-white p-3 text-sm">
+            <div>
+              <p className="font-black" dir="ltr">{c.code}</p>
+              <p className="text-xs text-slate-500">
+                {c.discount_type === "percent"
+                  ? `خصم ${c.discount_value}%`
+                  : `خصم ${c.discount_value} دج`}
+                {Number(c.min_total) > 0 && ` • الحد الأدنى ${c.min_total} دج`}
+                {c.usage_limit != null && ` • استُعمل ${c.used_count}/${c.usage_limit}`}
+                {c.expires_at && ` • ينتهي ${new Date(c.expires_at).toLocaleDateString("ar-DZ")}`}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <span
+                className={
+                  "rounded-full px-2 py-1 text-xs font-bold " +
+                  (c.active ? "bg-green-100 text-green-800" : "bg-slate-100 text-slate-500")
+                }
+              >
+                {c.active ? "مفعّل" : "موقوف"}
+              </span>
+              <button
+                onClick={() => toggleCoupon(c)}
+                className="rounded-lg border border-slate-300 px-3 py-1 text-xs font-bold"
+              >
+                {c.active ? "إيقاف" : "تفعيل"}
+              </button>
+              <button
+                onClick={() => deleteCoupon(c)}
+                className="text-xs font-bold text-red-600"
+              >
+                حذف
+              </button>
+            </div>
           </div>
         ))}
       </div>
