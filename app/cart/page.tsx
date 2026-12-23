@@ -10,7 +10,7 @@ import {
   setQty,
   type CartItem,
 } from "../lib/cart";
-import { createOrder } from "../lib/stores";
+import { createOrder, reserveStock } from "../lib/stores";
 import { WILAYAS, communesOf } from "../lib/algeria";
 import { supabase } from "../lib/supabase";
 
@@ -24,6 +24,7 @@ export default function CartPage() {
   const [doneIds, setDoneIds] = useState<string[]>([]);
   const [codes, setCodes] = useState<Record<string, string>>({});
   const [doneDiscount, setDoneDiscount] = useState(0);
+  const [doneWarn, setDoneWarn] = useState("");
 
   useEffect(() => {
     const sync = () => setItems(getCart());
@@ -68,6 +69,7 @@ export default function CartPage() {
       const ids: string[] = [];
       const applied = new Set<string>();
       let totalDiscount = 0;
+      let stockWarn = "";
       for (const it of items) {
         const id = await createOrder({
           productId: it.productId,
@@ -81,6 +83,10 @@ export default function CartPage() {
           deliveryType: delivery,
         });
         ids.push(id);
+        try {
+          const st = await reserveStock(id, f.phone.trim(), it.productId);
+          if (st?.error && !stockWarn) stockWarn = st.error;
+        } catch {}
         const code = (codes[it.storeSlug] ?? "").trim();
         if (code && !applied.has(it.storeSlug)) {
           applied.add(it.storeSlug);
@@ -111,6 +117,7 @@ export default function CartPage() {
 
       clearCart();
       setDoneDiscount(totalDiscount);
+      setDoneWarn(stockWarn);
       setDoneIds(ids);
     } catch (e) {
       console.error(e);
@@ -161,6 +168,9 @@ export default function CartPage() {
               <p className="mt-2 font-bold text-green-700">
                 تم تطبيق خصومات بقيمة {doneDiscount.toLocaleString("ar-DZ")} دج
               </p>
+            )}
+            {doneWarn && (
+              <p className="mt-2 text-sm text-amber-700">تنبيه المخزون: {doneWarn} سيتواصل معك التاجر.</p>
             )}
             <div className="mx-auto mt-4 flex max-w-md flex-col gap-2 text-sm">
               {doneIds.map((id) => (

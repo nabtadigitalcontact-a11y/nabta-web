@@ -12,7 +12,9 @@ import {
   listOrders,
   setOrderStatus,
   isFeatured,
+  isLowStock,
   setProductFeatured,
+  setProductStock,
   DbOrder,
 } from "../lib/stores";
 import { subscriptionStatus } from "../lib/plans";
@@ -70,7 +72,8 @@ function resizeImage(file: File, maxW = 600): Promise<string> {
 export default function Dashboard() {
   const [store, setStore] = useState<Store | null>(null);
   const [ready, setReady] = useState(false);
-  const [p, setP] = useState({ name: "", price: "", sizes: "", colors: "" });
+  const [p, setP] = useState({ name: "", price: "", sizes: "", colors: "", stock: "" });
+  const [stockEdit, setStockEdit] = useState<Record<string, string>>({});
   const [imgs, setImgs] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -276,6 +279,7 @@ export default function Dashboard() {
             images: row.images,
             sizes: row.sizes,
             colors: row.colors,
+            stock: row.stock,
           });
           done += 1;
         } catch {
@@ -343,6 +347,15 @@ export default function Dashboard() {
   const add = async () => {
     const price = parseFloat(p.price);
     if (!p.name.trim() || isNaN(price) || !store || uploading) return;
+    let stock: number | undefined;
+    if (p.stock.trim() !== "") {
+      const n = parseInt(p.stock.trim(), 10);
+      if (!Number.isFinite(n) || n < 0) {
+        setErr("المخزون يجب أن يكون رقماً صحيحاً (أو اتركه فارغاً لغير محدود).");
+        return;
+      }
+      stock = n;
+    }
     try {
       await addProduct(store.slug, {
         name: p.name.trim(),
@@ -350,15 +363,20 @@ export default function Dashboard() {
         images: imgs,
         sizes: parseList(p.sizes),
         colors: parseList(p.colors),
+        stock,
       });
       setItems(await listProducts(store.slug));
-      setP({ name: "", price: "", sizes: "", colors: "" });
+      setP({ name: "", price: "", sizes: "", colors: "", stock: "" });
       setImgs([]);
       setErr("");
     } catch (e) {
       console.error(e);
       const m = (e as { message?: string })?.message ?? "";
-      setErr("تعذّر حفظ المنتج: " + m);
+      setErr(
+        /column|does not exist/i.test(m)
+          ? "المخزون يحتاج تشغيل ملف supabase/migrations/012_stock.sql أولاً: " + m
+          : "تعذّر حفظ المنتج: " + m
+      );
     }
   };
 
@@ -506,6 +524,21 @@ export default function Dashboard() {
         );
       })()}
 
+      {(() => {
+        const low = items.filter((x) => isLowStock(x));
+        if (low.length === 0) return null;
+        return (
+          <div className="my-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-800">
+            <p className="font-bold">
+              ⚠️ تنبيه المخزون: {low.length} منتج قارب على النفاد أو نفد
+            </p>
+            <p className="mt-1">
+              {low.map((x) => `${x.name} (${x.stock === 0 ? "نفد" : `بقي ${x.stock}`})`).join("، ")}
+            </p>
+          </div>
+        );
+      })()}
+
       <div className="my-5 rounded-xl border bg-white p-4">
         <p className="mb-2 text-sm text-slate-500">رابط متجرك (شاركه مع زبائنك):</p>
         <p className="break-all text-sm" dir="ltr">{link}</p>
@@ -551,6 +584,13 @@ export default function Dashboard() {
           placeholder="الألوان (اختياري): أحمر، أسود، أبيض"
           value={p.colors}
           onChange={(e) => setP({ ...p, colors: e.target.value })}
+        />
+        <input
+          className={cls}
+          placeholder="المخزون (اختياري): اتركه فارغاً لغير محدود"
+          inputMode="numeric"
+          value={p.stock}
+          onChange={(e) => setP({ ...p, stock: e.target.value })}
         />
 
         <label className="cursor-pointer rounded-xl border-2 border-dashed border-green-600 bg-green-50 p-3 text-center font-bold text-green-700">
@@ -600,7 +640,7 @@ export default function Dashboard() {
       <div className="mt-4 rounded-xl border bg-white p-4">
         <p className="font-bold">استيراد المنتجات من Excel</p>
         <p className="mt-1 text-xs text-slate-500">
-          الملف بصيغة xlsx أو xls أو csv، وأعمدة: الاسم، السعر، والمقاسات والألوان والصور (روابط) اختيارية.
+          الملف بصيغة xlsx أو xls أو csv، وأعمدة: الاسم، السعر، والمقاسات والألوان والصور (روابط) والمخزون اختيارية.
         </p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <label className="cursor-pointer rounded-lg bg-slate-800 px-4 py-2 text-xs font-bold text-white">
@@ -617,7 +657,7 @@ export default function Dashboard() {
             href={
               "data:text/csv;charset=utf-8," +
               encodeURIComponent(
-                "\uFEFFالاسم,السعر,المقاسات,الألوان,الصور\nمنتج تجريبي,1500,\"S, M, L\",\"أحمر، أسود\",https://example.com/image.jpg\n"
+                "\uFEFFالاسم,السعر,المقاسات,الألوان,الصور,المخزون\nمنتج تجريبي,1500,\"S, M, L\",\"أحمر، أسود\",https://example.com/image.jpg,10\n"
               )
             }
             download="قالب-المنتجات.csv"
@@ -657,9 +697,61 @@ export default function Dashboard() {
                       {x.colors?.length > 0 && `الألوان: ${x.colors.join("، ")}`}
                     </p>
                   )}
+                  <p className="mt-1 text-xs">
+                    {x.stock === null || x.stock === undefined ? (
+                      <span className="text-slate-400">المخزون: غير محدود</span>
+                    ) : x.stock <= 0 ? (
+                      <span className="font-bold text-red-600">نفد المخزون</span>
+                    ) : isLowStock(x) ? (
+                      <span className="font-bold text-amber-700">المخزون: {x.stock} (منخفض)</span>
+                    ) : (
+                      <span className="text-slate-500">المخزون: {x.stock}</span>
+                    )}
+                  </p>
                 </div>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  inputMode="numeric"
+                  className="w-16 rounded-lg border border-slate-300 p-1 text-center text-xs"
+                  placeholder="المخزون"
+                  title="المخزون (فارغ = غير محدود)"
+                  value={
+                    stockEdit[x.id] ?? (x.stock === null || x.stock === undefined ? "" : String(x.stock))
+                  }
+                  onChange={(e) => setStockEdit({ ...stockEdit, [x.id]: e.target.value })}
+                />
+                <button
+                  className="text-xs font-bold text-green-700"
+                  onClick={async () => {
+                    if (!store) return;
+                    const raw = (stockEdit[x.id] ?? (x.stock === null || x.stock === undefined ? "" : String(x.stock))).trim();
+                    const val = raw === "" ? null : parseInt(raw, 10);
+                    if (val !== null && (!Number.isFinite(val) || val < 0)) {
+                      setErr("أدخل كمية مخزون صحيحة.");
+                      return;
+                    }
+                    try {
+                      await setProductStock(x.id, val);
+                      setStockEdit((se) => {
+                        const copy = { ...se };
+                        delete copy[x.id];
+                        return copy;
+                      });
+                      setItems(await listProducts(store.slug));
+                      setErr("");
+                    } catch (e) {
+                      const msg = (e as { message?: string })?.message ?? "";
+                      setErr(
+                        /column|does not exist/i.test(msg)
+                          ? "المخزون يحتاج تشغيل ملف supabase/migrations/012_stock.sql أولاً."
+                          : "تعذّر تحديث المخزون: " + msg
+                      );
+                    }
+                  }}
+                >
+                  حفظ المخزون
+                </button>
                 <button
                   className="text-xs font-bold text-amber-700"
                   onClick={async () => {

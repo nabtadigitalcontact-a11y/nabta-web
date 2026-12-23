@@ -90,6 +90,8 @@ export type DbProduct = {
   store_slug: string;
   featured?: boolean | null;
   featured_until?: string | null;
+  stock?: number | null;
+  low_stock_threshold?: number | null;
 };
 
 export type FeaturedProduct = DbProduct & { store_name?: string };
@@ -112,9 +114,10 @@ export async function addProduct(
     images: string[];
     sizes: string[];
     colors: string[];
+    stock?: number | null;
   }
 ) {
-  const { error } = await supabase.from("products").insert({
+  const row: Record<string, unknown> = {
     name: p.name,
     price: p.price,
     images: p.images,
@@ -122,8 +125,37 @@ export async function addProduct(
     sizes: p.sizes,
     colors: p.colors,
     store_slug: slug,
+  };
+  if (p.stock !== undefined) row.stock = p.stock;
+  const { error } = await supabase.from("products").insert(row);
+  if (error) throw error;
+}
+
+export async function setProductStock(id: string, stock: number | null): Promise<void> {
+  const { error } = await supabase.from("products").update({ stock }).eq("id", id);
+  if (error) throw error;
+}
+
+export function isLowStock(p: {
+  stock?: number | null;
+  low_stock_threshold?: number | null;
+}): boolean {
+  if (p.stock === null || p.stock === undefined) return false;
+  return p.stock <= (p.low_stock_threshold ?? 3);
+}
+
+export async function reserveStock(
+  orderId: string,
+  phone: string,
+  productId: string
+): Promise<{ ok?: boolean; stock?: number | null; error?: string }> {
+  const { data, error } = await supabase.rpc("reserve_stock", {
+    p_order_id: orderId,
+    p_phone: phone,
+    p_product_id: productId,
   });
   if (error) throw error;
+  return (data ?? {}) as { ok?: boolean; stock?: number | null; error?: string };
 }
 
 export async function removeProduct(id: string) {

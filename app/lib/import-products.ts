@@ -4,6 +4,7 @@ export type ImportRow = {
   sizes: string[];
   colors: string[];
   images: string[];
+  stock?: number;
 };
 
 export type ImportResult = {
@@ -63,6 +64,17 @@ export async function parseProductsFile(file: File): Promise<ImportResult> {
       return;
     }
 
+    const stockRaw = pick(row, ["stock", "quantite", "quantité", "المخزون", "الكمية", "كمية"]);
+    let stock: number | undefined;
+    if (String(stockRaw ?? "").trim() !== "") {
+      const n = parseInt(String(stockRaw).replace(/[^\d-]/g, ""), 10);
+      if (!Number.isFinite(n) || n < 0) {
+        errors.push({ row: rowNum, message: "المخزون غير صحيح" });
+        return;
+      }
+      stock = n;
+    }
+
     ok.push({
       name,
       price: priceNum,
@@ -71,6 +83,7 @@ export async function parseProductsFile(file: File): Promise<ImportResult> {
       images: parseList(pick(row, ["images", "image", "الصور", "صور", "صورة"])).filter((u) =>
         /^https?:\/\//i.test(u)
       ),
+      stock,
     });
   });
 

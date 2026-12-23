@@ -8,6 +8,8 @@ import {
   isUnverified,
   reviewStatusOf,
   isFeatured,
+  isLowStock,
+  reserveStock,
   listProducts,
   DbProduct,
   createOrder,
@@ -106,6 +108,7 @@ function OrderModal({
   const [done, setDone] = useState(false);
   const [coupon, setCoupon] = useState("");
   const [discount, setDiscount] = useState(0);
+  const [stockError, setStockError] = useState("");
   const [reviews, setReviews] = useState<Review[]>([]);
 
   useEffect(() => {
@@ -126,8 +129,12 @@ function OrderModal({
   const total = x.price * qty;
   const cls = "w-full rounded-xl border border-slate-300 bg-white p-3 text-right";
 
+  const outOfStock = x.stock !== null && x.stock !== undefined && x.stock <= 0;
+  const maxQty = x.stock !== null && x.stock !== undefined ? Math.min(20, Math.max(1, x.stock)) : 20;
+
   const addToCartClick = () => {
     setErr("");
+    if (outOfStock) return setErr("هذا المنتج غير متوفر حالياً.");
     if (needSize && !size) return setErr("اختر المقاس.");
     if (needColor && !color) return setErr("اختر اللون.");
     addToCart({
@@ -146,6 +153,7 @@ function OrderModal({
 
   const submit = async () => {
     setErr("");
+    if (outOfStock) return setErr("هذا المنتج غير متوفر حالياً.");
     if (needSize && !size) return setErr("اختر المقاس.");
     if (needColor && !color) return setErr("اختر اللون.");
     if (f.name.trim().length < 2) return setErr("أدخل الاسم الكامل.");
@@ -165,6 +173,10 @@ function OrderModal({
         commune: f.commune.trim(),
         deliveryType: delivery,
       });
+      try {
+        const st = await reserveStock(orderId, f.phone.trim(), x.id);
+        if (st?.error) setStockError(st.error);
+      } catch {}
       if (coupon.trim()) {
         try {
           const { data: cp } = await supabase.rpc("apply_coupon", {
@@ -209,6 +221,9 @@ function OrderModal({
                 تم تطبيق خصم: {discount.toLocaleString("ar-DZ")} دج
               </p>
             )}
+            {stockError && (
+              <p className="mt-2 text-sm text-amber-700">تنبيه المخزون: {stockError}</p>
+            )}
             <p className="mt-1 text-slate-500">سيتصل بك البائع قريبًا لتأكيد الطلب.</p>
             <button onClick={onClose} className="mt-6 rounded-xl bg-green-700 px-6 py-3 font-bold text-white">
               إغلاق
@@ -218,6 +233,11 @@ function OrderModal({
           <>
             <Gallery photos={photos} name={x.name} />
             <p className="my-3 text-2xl font-black text-green-700">{x.price} دج</p>
+            {x.stock !== null && x.stock !== undefined && (
+              <p className={"mb-2 text-sm font-bold " + (outOfStock ? "text-red-600" : "text-slate-600")}>
+                {outOfStock ? "نفد المخزون" : `المتوفر: ${x.stock}`}
+              </p>
+            )}
 
             {reviews.length > 0 && (() => {
               const avg = reviews.reduce((a, r) => a + r.rating, 0) / reviews.length;
@@ -341,7 +361,7 @@ function OrderModal({
               <div className="flex items-center gap-3">
                 <button onClick={() => setQty(Math.max(1, qty - 1))} className="h-9 w-9 rounded-lg bg-slate-200 text-xl">−</button>
                 <span className="w-6 text-center font-bold">{qty}</span>
-                <button onClick={() => setQty(Math.min(20, qty + 1))} className="h-9 w-9 rounded-lg bg-slate-200 text-xl">+</button>
+                <button onClick={() => setQty(Math.min(maxQty, qty + 1))} className="h-9 w-9 rounded-lg bg-slate-200 text-xl">+</button>
               </div>
               <div className="text-left">
                 <p className="text-sm text-slate-500">المجموع (دون التوصيل)</p>
@@ -360,14 +380,14 @@ function OrderModal({
             {err && <p className="mb-2 text-sm text-red-600">{err}</p>}
             <button
               onClick={submit}
-              disabled={busy}
+              disabled={busy || outOfStock}
               className="w-full rounded-xl bg-green-700 p-3 font-bold text-white disabled:opacity-40"
             >
               {busy ? "جاري الإرسال..." : "اطلب الآن"}
             </button>
             <button
               onClick={addToCartClick}
-              disabled={busy}
+              disabled={busy || outOfStock}
               className="mt-2 w-full rounded-xl border border-green-700 p-3 font-bold text-green-700 disabled:opacity-40"
             >
               🛒 أضف إلى السلة
@@ -471,7 +491,7 @@ export default function StoreView({ fromMarket = false }: { fromMarket?: boolean
             <article
               key={x.id}
               onClick={() => {
-                if (!closed) setOpen(x);
+                if (!closed && !(x.stock !== null && x.stock !== undefined && x.stock <= 0)) setOpen(x);
               }}
               className={
                 "overflow-hidden rounded-2xl border bg-white " +
@@ -491,14 +511,29 @@ export default function StoreView({ fromMarket = false }: { fromMarket?: boolean
                   </span>
                 )}
                 <h3 className="font-bold">{x.name}</h3>
-                <p className="mb-3 text-green-700">{x.price} دج</p>
-                <span className="block rounded-lg bg-green-700 p-2 text-center text-sm font-bold text-white">
+                <p className="mb-1 text-green-700">{x.price} دج</p>
+                {x.stock !== null && x.stock !== undefined && x.stock <= 0 && (
+                  <p className="mb-2 text-xs font-bold text-red-600">نفد المخزون</p>
+                )}
+                {x.stock !== null && x.stock !== undefined && x.stock > 0 && isLowStock(x) && (
+                  <p className="mb-2 text-xs font-bold text-amber-700">بقي {x.stock} فقط</p>
+                )}
+                <span
+                  className={
+                    "block rounded-lg p-2 text-center text-sm font-bold text-white " +
+                    (x.stock !== null && x.stock !== undefined && x.stock <= 0
+                      ? "bg-slate-400"
+                      : "bg-green-700")
+                  }
+                >
                   {pending
                     ? "قيد التفعيل"
                     : review !== "approved"
                     ? "المتجر غير متاح"
                     : expired
                     ? "المتجر مغلق مؤقتاً"
+                    : x.stock !== null && x.stock !== undefined && x.stock <= 0
+                    ? "غير متوفر"
                     : "اطلب الآن"}
                 </span>
               </div>
