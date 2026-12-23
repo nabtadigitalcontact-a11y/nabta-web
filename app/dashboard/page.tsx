@@ -35,6 +35,19 @@ import { buildStatement, commissionRateOf } from "../lib/statement";
 import { parseProductsFile } from "../lib/import-products";
 import { supabase } from "../lib/supabase";
 import { isUnverified, reviewStatusOf, isAdmin } from "../lib/stores";
+import { WILAYAS } from "../lib/algeria";
+import {
+  DELIVERY_PROVIDERS,
+  callDelivery,
+  deliveryStatusLabel,
+  getStoreDelivery,
+  providerInfo,
+  providerLabel,
+  saveStoreDelivery,
+  type DeliveryCommune,
+  type DeliveryDesk,
+  type StoreDelivery,
+} from "../lib/delivery";
 
 const MAX_IMAGES = 5;
 
@@ -115,6 +128,30 @@ export default function Dashboard() {
     }[]
   >([]);
 
+  const [deliveryCfg, setDeliveryCfg] = useState<StoreDelivery | null>(null);
+  const [deliveryLoaded, setDeliveryLoaded] = useState(false);
+  const [deliveryMissing, setDeliveryMissing] = useState(false);
+  const [deliveryErr, setDeliveryErr] = useState("");
+  const [deliveryMsg, setDeliveryMsg] = useState("");
+  const [deliveryBusy, setDeliveryBusy] = useState<string | null>(null);
+  const [deliveryForm, setDeliveryForm] = useState<{
+    provider: string;
+    credentials: Record<string, string>;
+    from_wilaya: string;
+  }>({ provider: "yalidine", credentials: {}, from_wilaya: "" });
+
+  const [shipOpen, setShipOpen] = useState<string | null>(null);
+  const [shipBusy, setShipBusy] = useState<string | null>(null);
+  const [shipErr, setShipErr] = useState<Record<string, string>>({});
+  const [shipMsg, setShipMsg] = useState<Record<string, string>>({});
+  const [shipAddr, setShipAddr] = useState<Record<string, string>>({});
+  const [shipCommune, setShipCommune] = useState<Record<string, string>>({});
+  const [shipDesk, setShipDesk] = useState<Record<string, string>>({});
+  const [shipCommunes, setShipCommunes] = useState<Record<string, DeliveryCommune[]>>({});
+  const [shipDesks, setShipDesks] = useState<Record<string, DeliveryDesk[]>>({});
+  const [shipCompany, setShipCompany] = useState<Record<string, string>>({});
+  const [shipTracking, setShipTracking] = useState<Record<string, string>>({});
+
   useEffect(() => {
     isAdmin().then(setAdmin).catch(() => {});
     fetchMyStore().then((s) => {
@@ -138,6 +175,27 @@ export default function Dashboard() {
           .then(({ data }) => {
             if (data) setCoupons(data as Coupon[]);
           });
+        getStoreDelivery(s.slug)
+          .then((d) => {
+            setDeliveryCfg(d);
+            if (d) {
+              setDeliveryForm({
+                provider: d.provider,
+                credentials: d.credentials ?? {},
+                from_wilaya: d.from_wilaya ? String(d.from_wilaya) : "",
+              });
+            }
+          })
+          .catch((e) => {
+            const msg = (e as { message?: string })?.message ?? "";
+            if (/relation|does not exist|schema/i.test(msg)) {
+              setDeliveryMissing(true);
+              setDeliveryErr("ربط شركة التوصيل يحتاج تشغيل ملف supabase/migrations/013_delivery.sql أولاً.");
+            } else {
+              setDeliveryErr("تعذّر تحميل إعدادات التوصيل: " + msg);
+            }
+          })
+          .finally(() => setDeliveryLoaded(true));
       }
       setReady(true);
     });
@@ -301,6 +359,172 @@ export default function Dashboard() {
     } finally {
       setImporting(false);
     }
+  };
+
+  const saveDelivery = async () => {
+    if (!store || deliveryBusy) return;
+    setDeliveryMsg("");
+    setDeliveryErr("");
+    const info = providerInfo(deliveryForm.provider);
+    if (!info) return setDeliveryErr("اختر شركة توصيل.");
+    const creds: Record<string, string> = {};
+    for (const f of info.fields) {
+      const v = (deliveryForm.credentials[f.key] ?? "").trim();
+      if (!v) return setDeliveryErr(`أدخل ${f.label}.`);
+      creds[f.key] = v;
+    }
+    const fromWilaya = deliveryForm.from_wilaya ? parseInt(deliveryForm.from_wilaya, 10) : null;
+    if (info.needsOriginWilaya && !fromWilaya) return setDeliveryErr("اختر ولاية انطلاق الطرود.");
+    setDeliveryBusy("save");
+    try {
+      const saved = await saveStoreDelivery({
+        store_slug: store.slug,
+        provider: deliveryForm.provider,
+        credentials: creds,
+        from_wilaya: fromWilaya,
+        enabled: true,
+      });
+      setDeliveryCfg(saved);
+      setDeliveryMsg("تم حفظ إعدادات التوصيل ✓");
+    } catch (e) {
+      const msg = (e as { message?: string })?.message ?? "";
+      setDeliveryErr(
+        /relation|does not exist/i.test(msg)
+          ? "ربط شركة التوصيل يحتاج تشغيل ملف supabase/migrations/013_delivery.sql أولاً."
+          : "تعذّر حفظ الإعدادات: " + msg
+      );
+    } finally {
+      setDeliveryBusy(null);
+    }
+  };
+
+  const testDelivery = async () => {
+    if (deliveryBusy) return;
+    setDeliveryMsg("");
+    setDeliveryErr("");
+    const info = providerInfo(deliveryForm.provider);
+    if (!info || !info.integrated) return setDeliveryErr("اختر شركة توصيل مدعومة.");
+    setDeliveryBusy("test");
+    const res = await callDelivery<{ rate?: { deliveryFee?: number } }>({
+      action: "test",
+      provider: deliveryForm.provider,
+      credentials: deliveryForm.credentials,
+      fromWilaya: deliveryForm.from_wilaya ? parseInt(deliveryForm.from_wilaya, 10) : 16,
+    });
+    setDeliveryBusy(null);
+    if (res.ok) {
+      const fee = res.data?.rate?.deliveryFee;
+      setDeliveryMsg(
+        "الاتصال ناجح ✓" + (typeof fee === "number" ? ` — أجرة التوصيل داخل الولاية: ${fee} دج` : "")
+      );
+    } else {
+      setDeliveryErr(res.error ?? "فشل الاختبار.");
+    }
+  };
+
+  const openShipping = async (o: DbOrder) => {
+    if (shipOpen === o.id) {
+      setShipOpen(null);
+      return;
+    }
+    setShipOpen(o.id);
+    setShipErr((m) => ({ ...m, [o.id]: "" }));
+    setShipMsg((m) => ({ ...m, [o.id]: "" }));
+    const cfg = deliveryCfg;
+    if (!cfg || !providerInfo(cfg.provider)?.integrated) return;
+    const w = WILAYAS.find((x) => x.name === o.wilaya);
+    const code = w ? parseInt(w.code, 10) : NaN;
+    if (!Number.isFinite(code)) {
+      setShipErr((m) => ({ ...m, [o.id]: "ولاية الطلب غير معروفة." }));
+      return;
+    }
+    if (!shipCommunes[o.id]) {
+      const res = await callDelivery<DeliveryCommune[]>({ action: "communes", wilayaCode: code });
+      if (res.ok && Array.isArray(res.data)) {
+        const list = res.data as DeliveryCommune[];
+        setShipCommunes((m) => ({ ...m, [o.id]: list }));
+        const wanted = (o.commune ?? "").trim();
+        const match = list.find(
+          (c) => c.nameAr?.trim() === wanted || c.nameFr?.trim() === wanted
+        );
+        if (match) setShipCommune((m) => ({ ...m, [o.id]: match.nameFr }));
+      } else if (!res.ok) {
+        setShipErr((m) => ({ ...m, [o.id]: res.error ?? "تعذّر جلب البلديات." }));
+      }
+    }
+    if (o.delivery_type === "office" && !shipDesks[o.id]) {
+      const res = await callDelivery<DeliveryDesk[]>({ action: "desks", orderId: o.id });
+      if (res.ok && Array.isArray(res.data)) {
+        setShipDesks((m) => ({ ...m, [o.id]: res.data as DeliveryDesk[] }));
+      } else if (!res.ok) {
+        setShipErr((m) => ({ ...m, [o.id]: res.error ?? "تعذّر جلب مراكز الاستلام." }));
+      }
+    }
+  };
+
+  const createShipment = async (o: DbOrder) => {
+    if (!store || shipBusy) return;
+    setShipErr((m) => ({ ...m, [o.id]: "" }));
+    setShipMsg((m) => ({ ...m, [o.id]: "" }));
+    setShipBusy(o.id);
+    const res = await callDelivery<{ order?: DbOrder }>({
+      action: "create",
+      orderId: o.id,
+      communeName: shipCommune[o.id] ?? o.commune ?? "",
+      addressLine: shipAddr[o.id] ?? "",
+      stopDeskId: shipDesk[o.id] ?? "",
+    });
+    setShipBusy(null);
+    if (!res.ok) {
+      setShipErr((m) => ({ ...m, [o.id]: res.error ?? "تعذّر إنشاء الطرد." }));
+      return;
+    }
+    setOrders(await listOrders(store.slug));
+    setShipMsg((m) => ({
+      ...m,
+      [o.id]: "تم إنشاء الطرد ✓ رقم التتبع: " + (res.data?.order?.tracking_number ?? ""),
+    }));
+  };
+
+  const refreshDelivery = async (o: DbOrder) => {
+    if (!store || shipBusy) return;
+    setShipErr((m) => ({ ...m, [o.id]: "" }));
+    setShipMsg((m) => ({ ...m, [o.id]: "" }));
+    setShipBusy(o.id);
+    const res = await callDelivery<{ status?: string }>({ action: "track", orderId: o.id });
+    setShipBusy(null);
+    if (!res.ok) {
+      setShipErr((m) => ({ ...m, [o.id]: res.error ?? "تعذّر تحديث الحالة." }));
+      return;
+    }
+    setOrders(await listOrders(store.slug));
+    setShipMsg((m) => ({ ...m, [o.id]: "حالة الطرد: " + deliveryStatusLabel(res.data?.status) }));
+  };
+
+  const saveManualTracking = async (o: DbOrder) => {
+    if (!store || shipBusy) return;
+    setShipErr((m) => ({ ...m, [o.id]: "" }));
+    setShipMsg((m) => ({ ...m, [o.id]: "" }));
+    const tracking = (shipTracking[o.id] ?? "").trim();
+    if (!tracking) {
+      setShipErr((m) => ({ ...m, [o.id]: "أدخل رقم التتبع." }));
+      return;
+    }
+    setShipBusy(o.id);
+    const patch: Record<string, unknown> = {
+      delivery_company: (shipCompany[o.id] ?? "").trim() || "manual",
+      tracking_number: tracking,
+      delivery_status: o.delivery_status ?? "created",
+      shipped_at: new Date().toISOString(),
+    };
+    if (o.status === "new" || o.status === "confirmed") patch.status = "shipped";
+    const { error } = await supabase.from("orders").update(patch).eq("id", o.id);
+    setShipBusy(null);
+    if (error) {
+      setShipErr((m) => ({ ...m, [o.id]: "تعذّر حفظ رقم التتبع: " + error.message }));
+      return;
+    }
+    setOrders(await listOrders(store.slug));
   };
 
   if (!ready) return null;
@@ -523,6 +747,99 @@ export default function Dashboard() {
           </div>
         );
       })()}
+
+      <div className="my-5 rounded-xl border bg-white p-4">
+        <p className="mb-1 font-bold">🚚 شركة التوصيل</p>
+        <p className="mb-3 text-xs text-slate-500">
+          اربط حساب متجرك لدى شركة التوصيل لإنشاء الطرود واستلام رقم التتبع من الطلبات مباشرة.
+        </p>
+        {!deliveryLoaded ? (
+          <p className="text-sm text-slate-400">جاري التحميل...</p>
+        ) : deliveryMissing ? (
+          <p className="text-sm text-red-600">{deliveryErr}</p>
+        ) : (
+          <div className="flex flex-col gap-2 text-sm">
+            <label>
+              <span className="mb-1 block font-bold">الشركة</span>
+              <select
+                className={cls}
+                value={deliveryForm.provider}
+                onChange={(e) =>
+                  setDeliveryForm({ ...deliveryForm, provider: e.target.value, credentials: {} })
+                }
+              >
+                {DELIVERY_PROVIDERS.map((p) => (
+                  <option key={p.key} value={p.key}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {(providerInfo(deliveryForm.provider)?.fields ?? []).map((f) => (
+              <label key={f.key}>
+                <span className="mb-1 block font-bold">{f.label}</span>
+                <input
+                  className={cls}
+                  dir="ltr"
+                  type={f.secret ? "password" : "text"}
+                  placeholder={f.placeholder ?? ""}
+                  value={deliveryForm.credentials[f.key] ?? ""}
+                  onChange={(e) =>
+                    setDeliveryForm({
+                      ...deliveryForm,
+                      credentials: { ...deliveryForm.credentials, [f.key]: e.target.value },
+                    })
+                  }
+                />
+              </label>
+            ))}
+            {providerInfo(deliveryForm.provider)?.needsOriginWilaya && (
+              <label>
+                <span className="mb-1 block font-bold">ولاية انطلاق الطرود</span>
+                <select
+                  className={cls}
+                  value={deliveryForm.from_wilaya}
+                  onChange={(e) =>
+                    setDeliveryForm({ ...deliveryForm, from_wilaya: e.target.value })
+                  }
+                >
+                  <option value="">اختر الولاية</option>
+                  {WILAYAS.map((w) => (
+                    <option key={w.code} value={w.code}>
+                      {w.code} - {w.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {deliveryMsg && <p className="text-sm text-green-700">{deliveryMsg}</p>}
+            {deliveryErr && <p className="text-sm text-red-600">{deliveryErr}</p>}
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={saveDelivery}
+                disabled={deliveryBusy !== null}
+                className="rounded-lg bg-green-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-40"
+              >
+                {deliveryBusy === "save" ? "جاري الحفظ..." : "حفظ إعدادات التوصيل"}
+              </button>
+              {providerInfo(deliveryForm.provider)?.integrated && (
+                <button
+                  onClick={testDelivery}
+                  disabled={deliveryBusy !== null}
+                  className="rounded-lg border border-green-700 px-4 py-2 text-sm font-bold text-green-700 disabled:opacity-40"
+                >
+                  {deliveryBusy === "test" ? "جاري الاختبار..." : "اختبار الاتصال"}
+                </button>
+              )}
+            </div>
+            <p className="text-xs text-slate-400">
+              {deliveryCfg
+                ? `الشركة المرتبطة حاليًا: ${providerLabel(deliveryCfg.provider)}`
+                : "لم تُربط شركة توصيل بعد."}
+            </p>
+          </div>
+        )}
+      </div>
 
       {(() => {
         const low = items.filter((x) => isLowStock(x));
@@ -836,6 +1153,156 @@ export default function Dashboard() {
               <option value="delivered">تم التسليم</option>
               <option value="cancelled">ملغى</option>
             </select>
+
+            {o.tracking_number ? (
+              <div className="mt-2 rounded-lg border border-green-200 bg-green-50 p-2 text-xs">
+                <p className="font-bold text-green-800">
+                  🚚 {providerLabel(o.delivery_company)} — رقم التتبع:{" "}
+                  <span dir="ltr">{o.tracking_number}</span>
+                </p>
+                {o.delivery_status && (
+                  <p className="mt-1 text-green-700">
+                    حالة التوصيل: {deliveryStatusLabel(o.delivery_status)}
+                  </p>
+                )}
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  {deliveryCfg && providerInfo(deliveryCfg.provider)?.integrated && (
+                    <button
+                      onClick={() => refreshDelivery(o)}
+                      disabled={shipBusy !== null}
+                      className="rounded-lg border border-green-700 px-2 py-1 font-bold text-green-700 disabled:opacity-40"
+                    >
+                      {shipBusy === o.id ? "جاري التحديث..." : "تحديث حالة التوصيل"}
+                    </button>
+                  )}
+                  {o.delivery_label_url && (
+                    <a
+                      href={o.delivery_label_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-bold text-green-700 underline"
+                    >
+                      بطاقة الطرد
+                    </a>
+                  )}
+                </div>
+              </div>
+            ) : deliveryCfg ? (
+              <div className="mt-2">
+                <button
+                  onClick={() => openShipping(o)}
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700"
+                >
+                  🚚{" "}
+                  {shipOpen === o.id
+                    ? "إخفاء"
+                    : providerInfo(deliveryCfg.provider)?.integrated
+                    ? `إنشاء طرد (${providerLabel(deliveryCfg.provider)})`
+                    : "إدخال رقم التتبع"}
+                </button>
+                {shipOpen === o.id && (
+                  <div className="mt-2 rounded-xl border bg-slate-50 p-3 text-xs">
+                    {providerInfo(deliveryCfg.provider)?.integrated ? (
+                      <>
+                        {o.delivery_type === "office" ? (
+                          <>
+                            <p className="mb-1 font-bold">مركز الاستلام (المكتب)</p>
+                            <select
+                              className={cls}
+                              value={shipDesk[o.id] ?? ""}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setShipDesk((m) => ({ ...m, [o.id]: val }));
+                                const d = (shipDesks[o.id] ?? []).find((x) => x.id === val);
+                                if (d?.communeName)
+                                  setShipCommune((m) => ({ ...m, [o.id]: d.communeName as string }));
+                              }}
+                            >
+                              <option value="">اختر المركز</option>
+                              {(shipDesks[o.id] ?? []).map((d) => (
+                                <option key={d.id} value={d.id}>
+                                  {d.name}
+                                  {d.address ? ` — ${d.address}` : ""}
+                                </option>
+                              ))}
+                            </select>
+                            {(shipDesks[o.id] ?? []).length === 0 && (
+                              <p className="mt-1 text-slate-500">لا توجد مراكز استلام في هذه الولاية.</p>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <p className="mb-1 font-bold">عنوان التوصيل</p>
+                            <input
+                              className={cls}
+                              placeholder="الحي، الشارع، رقم المنزل"
+                              value={shipAddr[o.id] ?? ""}
+                              onChange={(e) =>
+                                setShipAddr((m) => ({ ...m, [o.id]: e.target.value }))
+                              }
+                            />
+                          </>
+                        )}
+                        <p className="mb-1 mt-2 font-bold">البلدية (كما تعتمدها شركة التوصيل)</p>
+                        <select
+                          className={cls}
+                          value={shipCommune[o.id] ?? ""}
+                          onChange={(e) =>
+                            setShipCommune((m) => ({ ...m, [o.id]: e.target.value }))
+                          }
+                        >
+                          <option value="">اختر البلدية</option>
+                          {(shipCommunes[o.id] ?? []).map((c) => (
+                            <option key={c.nameFr} value={c.nameFr}>
+                              {c.nameFr} — {c.nameAr}
+                            </option>
+                          ))}
+                        </select>
+                        <p className="mt-2 text-slate-500">
+                          المبلغ المستحق للتحصيل عند التوصيل: {o.total} دج
+                        </p>
+                        <button
+                          onClick={() => createShipment(o)}
+                          disabled={shipBusy !== null}
+                          className="mt-2 rounded-lg bg-green-700 px-3 py-2 font-bold text-white disabled:opacity-40"
+                        >
+                          {shipBusy === o.id ? "جاري إنشاء الطرد..." : "تأكيد إنشاء الطرد"}
+                        </button>
+                      </>
+                    ) : (
+                      <div className="flex flex-wrap gap-2">
+                        <input
+                          className={cls + " flex-1"}
+                          placeholder="اسم شركة التوصيل"
+                          value={shipCompany[o.id] ?? ""}
+                          onChange={(e) =>
+                            setShipCompany((m) => ({ ...m, [o.id]: e.target.value }))
+                          }
+                        />
+                        <input
+                          className={cls + " flex-1"}
+                          dir="ltr"
+                          placeholder="رقم التتبع"
+                          value={shipTracking[o.id] ?? ""}
+                          onChange={(e) =>
+                            setShipTracking((m) => ({ ...m, [o.id]: e.target.value }))
+                          }
+                        />
+                        <button
+                          onClick={() => saveManualTracking(o)}
+                          disabled={shipBusy !== null}
+                          className="rounded-lg bg-green-700 px-3 py-2 font-bold text-white disabled:opacity-40"
+                        >
+                          {shipBusy === o.id ? "..." : "حفظ رقم التتبع"}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : null}
+            {shipErr[o.id] && <p className="mt-1 text-xs text-red-600">{shipErr[o.id]}</p>}
+            {shipMsg[o.id] && <p className="mt-1 text-xs text-green-700">{shipMsg[o.id]}</p>}
 
             <button
               onClick={() => openChat(o.id)}

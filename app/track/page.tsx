@@ -3,6 +3,7 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { supabase } from "../lib/supabase";
+import { deliveryStatusLabel, providerLabel } from "../lib/delivery-providers";
 
 type TrackEvent = { status: string; created_at: string };
 type TrackOrder = {
@@ -19,6 +20,9 @@ type TrackOrder = {
   delivery_type: string;
   size: string | null;
   color: string | null;
+  delivery_company?: string | null;
+  tracking_number?: string | null;
+  delivery_status?: string | null;
 };
 type TrackResult = { order: TrackOrder; events: TrackEvent[] };
 type Msg = { id: string; sender: string; body: string; created_at: string };
@@ -418,6 +422,13 @@ function TrackContent() {
                 📍 {order.wilaya}
                 {order.commune ? ` - ${order.commune}` : ""} ({order.delivery_type === "office" ? "للمكتب" : "للمنزل"})
               </p>
+              {order.tracking_number && (
+                <p className="mt-1 text-xs text-slate-600">
+                  🚚 {providerLabel(order.delivery_company)} —{" "}
+                  <span dir="ltr" className="font-bold">{order.tracking_number}</span>
+                  {order.delivery_status ? ` • ${deliveryStatusLabel(order.delivery_status)}` : ""}
+                </p>
+              )}
             </div>
             <div className="text-left">
               <p className="font-black text-green-700">{order.total} دج</p>

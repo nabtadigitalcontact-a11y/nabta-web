@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
+import { deliveryStatusLabel, providerLabel } from "../lib/delivery-providers";
 
 type BuyerOrder = {
   id: string;
@@ -12,6 +13,9 @@ type BuyerOrder = {
   total: number;
   status: string;
   created_at: string;
+  delivery_company?: string | null;
+  tracking_number?: string | null;
+  delivery_status?: string | null;
 };
 
 const STATUS_LABELS: Record<string, string> = {
@@ -58,7 +62,7 @@ export default function AccountPage() {
 
       const { data: ords, error: ordErr } = await supabase
         .from("orders")
-        .select("id,store_slug,product_name,quantity,total,status,created_at")
+        .select("id,store_slug,product_name,quantity,total,status,created_at,delivery_company,tracking_number,delivery_status")
         .eq("buyer_id", u.id)
         .order("created_at", { ascending: false })
         .limit(50);
@@ -292,6 +296,13 @@ export default function AccountPage() {
                             </Link>{" "}
                             • {new Date(o.created_at).toLocaleDateString("ar-DZ")}
                           </p>
+                          {o.tracking_number && (
+                            <p className="text-xs text-slate-600">
+                              🚚 {providerLabel(o.delivery_company)} —{" "}
+                              <span dir="ltr">{o.tracking_number}</span>
+                              {o.delivery_status ? ` • ${deliveryStatusLabel(o.delivery_status)}` : ""}
+                            </p>
+                          )}
                         </div>
                         <div className="text-left">
                           <p className="font-black text-green-700">{o.total} دج</p>

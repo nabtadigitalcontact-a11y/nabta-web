@@ -236,6 +236,11 @@ export async function createOrder(o: {
   total: number;
   status: string;
   created_at: string;
+  delivery_company?: string | null;
+  tracking_number?: string | null;
+  delivery_status?: string | null;
+  delivery_label_url?: string | null;
+  shipped_at?: string | null;
 };
 
 export async function listOrders(slug: string): Promise<DbOrder[]> {
