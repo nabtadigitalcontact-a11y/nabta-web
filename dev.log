@@ -1,0 +1,13 @@
+▲ Next.js 16.4.6 (Turbopack)
+- Local:         http://localhost:3000
+- Network:       http://192.168.100.69:3000
+- Environments: .env.local
+✓ Ready in 1075ms
+✓ Running next.config.ts took 2.4s
+- Cache Components enabled
+- Partial Prefetching enabled
+- Experiments (use with caution):
+  ✓ agentFeedback
+
+ GET / 200 in 671ms (next.js: 349ms, application-code: 322ms)
+ GET / 200 in 90ms (next.js: 3ms, application-code: 88ms)
