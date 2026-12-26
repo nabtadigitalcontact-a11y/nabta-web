@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { activateSubscription, fetchMyStore, isUnverified, type Store } from "../lib/stores";
-import { PLANS, subscriptionStatus, type PlanId } from "../lib/plans";
+import { PLANS, subscriptionStatus, isTrial, type PlanId } from "../lib/plans";
 
 function formatDate(iso: string | null | undefined): string {
   if (!iso) return "";
@@ -65,6 +65,7 @@ export default function SubscriptionPage() {
   }
 
   const sub = subscriptionStatus(store);
+  const onTrial = isTrial(store);
   const unverified = isUnverified(store);
   const totalDays = sub.plan?.days ?? 0;
   const progress =
@@ -110,14 +111,14 @@ export default function SubscriptionPage() {
               <div>
                 <p className="flex items-center gap-2 text-lg font-black text-green-700">
                   <span className="inline-block h-2.5 w-2.5 rounded-full bg-green-600" />
-                  مفعّل — {sub.plan?.name ?? "باقة"}
+                  مفعّل — {onTrial ? "تجربة مجانية" : sub.plan?.name ?? "باقة"}
                 </p>
                 <p className="mt-1 text-slate-600">
                   ينتهي في {formatDate(sub.expiresAt)} — متبقٍ {sub.daysLeft} يوماً
                 </p>
               </div>
               <span className="rounded-full bg-green-100 px-3 py-1 text-xs font-bold text-green-800">
-                نشط
+                {onTrial ? "تجربة" : "نشط"}
               </span>
             </div>
             <div className="mt-4 h-2 w-full overflow-hidden rounded-full bg-slate-100">
@@ -131,10 +132,10 @@ export default function SubscriptionPage() {
           <>
             <p className="mt-3 flex items-center gap-2 text-lg font-black text-red-600">
               <span className="inline-block h-2.5 w-2.5 rounded-full bg-red-500" />
-              منتهي
+              {onTrial ? "انتهت التجربة المجانية" : "منتهي"}
             </p>
             <p className="mt-1 text-slate-600">
-              انتهى الاشتراك في {formatDate(sub.expiresAt)} — جدّد لتفتح متجرك من جديد.
+              انتهى الاشتراك في {formatDate(sub.expiresAt)} — اختر باقة لتفتح متجرك من جديد.
             </p>
           </>
         ) : (
@@ -150,6 +151,12 @@ export default function SubscriptionPage() {
         </p>
       )}
       {err && <p className="mt-4 text-center text-sm text-red-600">{err}</p>}
+
+      {onTrial && sub.active && (
+        <p className="mt-4 rounded-xl bg-amber-50 p-3 text-center text-sm font-bold text-amber-800">
+          أنت في فترة التجربة المجانية. اشترك قبل انتهائها حتى لا يتوقف متجرك.
+        </p>
+      )}
 
       <h2 className="mb-4 mt-8 text-lg font-black">اختر باقتك</h2>
       <div className="grid gap-5 md:grid-cols-2">

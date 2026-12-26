@@ -39,8 +39,24 @@ export const PLANS: Record<PlanId, Plan> = {
   },
 };
 
+export const TRIAL_PLAN: Plan = {
+  id: "monthly",
+  name: "التجربة المجانية",
+  price: 0,
+  period: "30 يوماً",
+  days: 30,
+  features: [],
+};
+
 export function planById(id: string | null | undefined): Plan | null {
+  if (id === "trial") return TRIAL_PLAN;
   return id === "monthly" || id === "yearly" ? PLANS[id] : null;
+}
+
+export function isTrial(
+  store: { subscription_plan?: string | null } | null
+): boolean {
+  return store?.subscription_plan === "trial";
 }
 
 export type SubscriptionStatus = {

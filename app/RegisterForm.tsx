@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { uniqueSlug, save, setCurrent } from "./lib/stores";
+import { uniqueSlug, save, setCurrent, startTrial } from "./lib/stores";
 import type { Store } from "./lib/stores";
 import { supabase } from "./lib/supabase";
 
@@ -39,13 +39,13 @@ export default function RegisterForm() {
 
     const slug = uniqueSlug(f.name);
     const { data: userData } = await supabase.auth.getUser();
-const user = userData.user;
+    const user = userData.user;
 
-if (!user) {
-  setLoading(false);
-  router.push("/login");
-  return;
-}
+    if (!user) {
+      setLoading(false);
+      router.push("/login");
+      return;
+    }
 
     const { data, error: dbError } = await supabase
       .from("stores")
@@ -64,6 +64,12 @@ if (!user) {
       setError("تعذر إنشاء المتجر: " + dbError.message);
       setLoading(false);
       return;
+    }
+
+    try {
+      await startTrial(slug);
+    } catch (e) {
+      console.warn((e as Error).message);
     }
 
     const store: Store = {
@@ -106,12 +112,10 @@ if (!user) {
         onClick={submit}
         className="rounded-xl bg-green-600 py-3 font-bold text-white disabled:opacity-40"
       >
-        {loading ? "جاري إنشاء المتجر..." : "إنشاء المتجر والمتابعة إلى التفعيل"}
+        {loading ? "جاري إنشاء المتجر..." : "ابدأ تجربتك المجانية لمدة شهر"}
       </button>
 
-      {error && (
-        <p className="text-center text-red-600">{error}</p>
-      )}
+      {error && <p className="text-center text-red-600">{error}</p>}
     </div>
   );
 }

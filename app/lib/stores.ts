@@ -570,3 +570,12 @@ export async function listFeaturedProducts(): Promise<FeaturedProduct[]> {
   } catch {}
   return rows.map((p) => ({ ...p, store_name: names.get(p.store_slug) ?? p.store_slug }));
 }
+export async function startTrial(slug: string): Promise<void> {
+  const { error } = await supabase.rpc("start_trial", { p_slug: slug });
+  if (error) {
+    if (/trial_already_used/.test(error.message)) {
+      throw new Error("تم استخدام التجربة المجانية لهذا الرقم من قبل. اختر باقة للمتابعة.");
+    }
+    throw error;
+  }
+}
